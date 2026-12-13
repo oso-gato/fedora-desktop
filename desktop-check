@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Installed in the desktop. Never emit credentials or put them in argv.
+set -euo pipefail
+trap 'echo "Desktop check failed at line $LINENO"; exit 1' ERR
+test ! -e /dev/dri
+test -n "$PASSWORD"
+url=http://127.0.0.1:3000/
+http=(curl --max-time 5 -fsS -o /dev/null -w '%{http_code}')
+test "$(curl --max-time 5 -sS -o /dev/null -w '%{http_code}' "$url")" = 401
+test "$(printf 'Authorization: Basic %s\n' "$(printf 'desktop:%s' "$PASSWORD" | base64 -w0)" |
+        "${http[@]}" -H @- "$url")" = 200
+echo "HTTP 401 anonymous, 200 authenticated"
+runuser -u abc -- env -u PASSWORD HOME=/config XDG_RUNTIME_DIR=/run/webtop/desktop bash -se <<'CHECK'
+set -euo pipefail
+trap 'echo "Session check failed at line $LINENO"; exit 1' ERR
+omarchy-version
+test "$(cat /usr/share/omarchy/version)" = 4.6.1
+pid=$(pgrep -xo Hyprland)
+grep -q '/memfd:aquamarine-shm' "/proc/$pid/maps"
+grep -q '/opt/cpu/lib/libaquamarine.so.14' "/proc/$pid/maps"
+grep -q 'libgallium' "/proc/$pid/maps"
+renderer=$(omarchy-hw-software-rendering --print)
+echo "Mesa $renderer, no DRM device, shared memory"
+[[ $renderer == llvmpipe* ]]
+hyprctl -i 0 -j configerrors | jq -e 'all(.[]; . == "")' >/dev/null
+hyprctl -i 0 -j monitors | jq -er '.[] | select(.dpmsStatus and .width>0 and .height>0) | "\(.name) \(.width)x\(.height)"'
+test "$(timeout 5 omarchy-shell shell ping)" = ok
+echo 'Hyprland and Omarchy shell ready'
+CHECK
