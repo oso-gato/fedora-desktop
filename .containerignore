@@ -1,0 +1,7 @@
+*
+!Containerfile
+!cpu/
+!cpu/**
+!upgrade46/
+!upgrade46/**
+!desktop-check

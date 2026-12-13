@@ -1,0 +1,315 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index cf7f53a..89b4944 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -89,7 +89,7 @@ if(CMAKE_BUILD_TYPE MATCHES Debug OR CMAKE_BUILD_TYPE MATCHES DEBUG)
+   add_compile_definitions(HYPRLAND_DEBUG)
+   set(BUILD_TESTING ON)
+ else()
+-  add_compile_options(-O3)
++  add_compile_options(-O1)
+   message(STATUS "Configuring Hyprland in Release with CMake")
+   set(BUILD_TESTING OFF)
+ endif()
+diff --git a/src/managers/ProtocolManager.cpp b/src/managers/ProtocolManager.cpp
+index bf20269..7248615 100644
+--- a/src/managers/ProtocolManager.cpp
++++ b/src/managers/ProtocolManager.cpp
+@@ -255,7 +255,12 @@ CProtocolManager::CProtocolManager() {
+         }
+     }
+ 
+-    if (!g_pHyprRenderer->getDRMFormats().empty()) {
++    // llvmpipe still fills getDRMFormats() with no render node. Binding the globals
++    // and then removeGlobal() on the ready event leaves a window where a client
++    // can bind zwp_linux_dmabuf_v1 against a display that has no DRM device.
++    if (g_pCompositor->m_aqBackend->drmFD() < 0)
++        Log::logger->log(Log::WARN, "ProtocolManager: no DRM fd, not advertising linux-dmabuf or wl_drm");
++    else if (!g_pHyprRenderer->getDRMFormats().empty()) {
+         PROTO::mesaDRM  = makeUnique<CMesaDRMProtocol>(&wl_drm_interface, 2, "MesaDRM");
+         PROTO::linuxDma = makeUnique<CLinuxDMABufV1Protocol>(&zwp_linux_dmabuf_v1_interface, 5, "LinuxDMABUF");
+     } else
+diff --git a/src/output/Monitor.cpp b/src/output/Monitor.cpp
+index e69d8dd..c55052a 100644
+--- a/src/output/Monitor.cpp
++++ b/src/output/Monitor.cpp
+@@ -2642,7 +2642,9 @@ void CMonitorState::ensureBufferPresent() {
+     }
+ 
+     if (STATE.buffer) {
+-        if (const auto params = STATE.buffer->dmabuf(); params.success && params.format == m_owner->m_drmFormat)
++        const auto dma = STATE.buffer->dmabuf();
++        const auto shm = STATE.buffer->shm();
++        if ((dma.success && dma.format == m_owner->m_drmFormat) || (shm.success && shm.format == m_owner->m_drmFormat))
+             return;
+     }
+ 
+diff --git a/src/protocols/ImageCopyCapture.cpp b/src/protocols/ImageCopyCapture.cpp
+index 20d990b..bc9c76c 100644
+--- a/src/protocols/ImageCopyCapture.cpp
++++ b/src/protocols/ImageCopyCapture.cpp
+@@ -71,6 +71,11 @@ void CImageCopyCaptureSession::sendConstraints() {
+     for (DRMFormat format : formats) {
+         m_resource->sendShmFormat(NFormatUtils::drmToShm(format));
+ 
++        // linux-dmabuf is not advertised when there is no DRM fd. llvmpipe still
++        // reports EGL modifiers; omit them so the session stays shm-only.
++        if (!PROTO::linuxDma)
++            continue;
++
+         auto     modifiers = g_pHyprRenderer->getDRMFormatModifiers(format);
+ 
+         wl_array modsArr;
+@@ -81,12 +86,14 @@ void CImageCopyCaptureSession::sendConstraints() {
+         wl_array_release(&modsArr);
+     }
+ 
+-    dev_t           device    = PROTO::linuxDma->getMainDevice();
+-    struct wl_array deviceArr = {
+-        .size = sizeof(device),
+-        .data = sc<void*>(&device),
+-    };
+-    m_resource->sendDmabufDevice(&deviceArr);
++    if (PROTO::linuxDma) {
++        dev_t           device    = PROTO::linuxDma->getMainDevice();
++        struct wl_array deviceArr = {
++            .size = sizeof(device),
++            .data = sc<void*>(&device),
++        };
++        m_resource->sendDmabufDevice(&deviceArr);
++    }
+ 
+     m_bufferSize = m_session->bufferSize();
+     m_resource->sendBufferSize(m_bufferSize.x, m_bufferSize.y);
+@@ -282,21 +289,23 @@ void CImageCopyCaptureCursorSession::sendConstraints() {
+ 
+     m_sessionResource->sendShmFormat(NFormatUtils::drmToShm(format));
+ 
+-    auto     modifiers = g_pHyprRenderer->getDRMFormatModifiers(format);
+-
+-    wl_array modsArr;
+-    wl_array_init(&modsArr);
+-    if (const auto PMODIFIERS = sc<uint64_t*>(wl_array_add(&modsArr, modifiers.size() * sizeof(uint64_t))))
+-        std::ranges::copy(modifiers, PMODIFIERS);
+-    m_sessionResource->sendDmabufFormat(format, &modsArr);
+-    wl_array_release(&modsArr);
+-
+-    dev_t           device    = PROTO::linuxDma->getMainDevice();
+-    struct wl_array deviceArr = {
+-        .size = sizeof(device),
+-        .data = sc<void*>(&device),
+-    };
+-    m_sessionResource->sendDmabufDevice(&deviceArr);
++    if (PROTO::linuxDma) {
++        auto     modifiers = g_pHyprRenderer->getDRMFormatModifiers(format);
++
++        wl_array modsArr;
++        wl_array_init(&modsArr);
++        if (const auto PMODIFIERS = sc<uint64_t*>(wl_array_add(&modsArr, modifiers.size() * sizeof(uint64_t))))
++            std::ranges::copy(modifiers, PMODIFIERS);
++        m_sessionResource->sendDmabufFormat(format, &modsArr);
++        wl_array_release(&modsArr);
++
++        dev_t           device    = PROTO::linuxDma->getMainDevice();
++        struct wl_array deviceArr = {
++            .size = sizeof(device),
++            .data = sc<void*>(&device),
++        };
++        m_sessionResource->sendDmabufDevice(&deviceArr);
++    }
+ 
+     m_bufferSize = m_session->bufferSize();
+     m_sessionResource->sendBufferSize(m_bufferSize.x, m_bufferSize.y);
+diff --git a/src/protocols/Screencopy.cpp b/src/protocols/Screencopy.cpp
+index 75c2302..0539ca2 100644
+--- a/src/protocols/Screencopy.cpp
++++ b/src/protocols/Screencopy.cpp
+@@ -1,5 +1,6 @@
+ #include "Screencopy.hpp"
+ #include "../managers/screenshare/ScreenshareManager.hpp"
++#include "LinuxDMABUF.hpp"
+ #include "core/Output.hpp"
+ #include "../render/Renderer.hpp"
+ #include "types/Buffer.hpp"
+@@ -88,7 +89,8 @@ CScreencopyFrame::CScreencopyFrame(SP<CZwlrScreencopyFrameV1> resource_, WP<CScr
+     m_resource->sendBuffer(NFormatUtils::drmToShm(format), bufSize.x, bufSize.y, stride);
+ 
+     if (m_resource->version() >= 3) {
+-        if LIKELY (format != DRM_FORMAT_INVALID)
++        // Same gate as the linux-dmabuf global: no DRM fd, no dmabuf hint.
++        if (PROTO::linuxDma && format != DRM_FORMAT_INVALID)
+             m_resource->sendLinuxDmabuf(format, bufSize.x, bufSize.y);
+ 
+         m_resource->sendBufferDone();
+diff --git a/src/render/OpenGL.cpp b/src/render/OpenGL.cpp
+index baee1ad..8852dbc 100644
+--- a/src/render/OpenGL.cpp
++++ b/src/render/OpenGL.cpp
+@@ -149,7 +149,11 @@ static ShaderFeatureFlags globalFeatures() {
+         0;
+ }
+ 
+-void CHyprOpenGLImpl::initEGL(bool gbm) {
++#ifndef EGL_PLATFORM_SURFACELESS_MESA
++#define EGL_PLATFORM_SURFACELESS_MESA 0x31DD
++#endif
++
++void CHyprOpenGLImpl::initEGL(bool gbm, bool surfaceless) {
+     std::vector<EGLint> attrs;
+     if (m_exts.KHR_display_reference) {
+         attrs.push_back(EGL_TRACK_REFERENCES_KHR);
+@@ -158,7 +162,10 @@ void CHyprOpenGLImpl::initEGL(bool gbm) {
+ 
+     attrs.push_back(EGL_NONE);
+ 
+-    m_eglDisplay = m_proc.eglGetPlatformDisplayEXT(gbm ? EGL_PLATFORM_GBM_KHR : EGL_PLATFORM_DEVICE_EXT, gbm ? m_gbmDevice : m_eglDevice, attrs.data());
++    if (surfaceless)
++        m_eglDisplay = m_proc.eglGetPlatformDisplayEXT(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, attrs.data());
++    else
++        m_eglDisplay = m_proc.eglGetPlatformDisplayEXT(gbm ? EGL_PLATFORM_GBM_KHR : EGL_PLATFORM_DEVICE_EXT, gbm ? m_gbmDevice : m_eglDevice, attrs.data());
+     if (m_eglDisplay == EGL_NO_DISPLAY)
+         RASSERT(false, "EGL: failed to create a platform display");
+ 
+@@ -339,6 +346,12 @@ CHyprOpenGLImpl::CHyprOpenGLImpl() : m_drmFD(g_pCompositor->m_drmRenderNode.fd >
+         }
+     }
+ 
++    if (!success && m_drmFD < 0 && EGLEXTENSIONS.contains("EGL_MESA_platform_surfaceless")) {
++        Log::logger->log(Log::WARN, "EGL: no DRM fd, using EGL_MESA_platform_surfaceless");
++        success = true;
++        initEGL(false, true);
++    }
++
+     if (!success) {
+         Log::logger->log(Log::WARN, "EGL: EXT_platform_device or EGL_EXT_device_query not supported, using gbm");
+         if (EGLEXTENSIONS.contains("KHR_platform_gbm")) {
+diff --git a/src/render/OpenGL.hpp b/src/render/OpenGL.hpp
+index fc0e345..a68b4ca 100644
+--- a/src/render/OpenGL.hpp
++++ b/src/render/OpenGL.hpp
+@@ -326,7 +326,7 @@ namespace Render::GL {
+         GLuint                           m_currentProgram;
+ 
+         void                             initDRMFormats();
+-        void                             initEGL(bool gbm);
++        void                             initEGL(bool gbm, bool surfaceless = false);
+         EGLDeviceEXT                     eglDeviceFromDRMFD(int drmFD);
+ 
+         // for the final shader
+diff --git a/src/render/Renderer.cpp b/src/render/Renderer.cpp
+index 249f084..a154674 100644
+--- a/src/render/Renderer.cpp
++++ b/src/render/Renderer.cpp
+@@ -78,6 +78,7 @@ using namespace Render;
+ 
+ extern "C" {
+ #include <xf86drm.h>
++#include <GLES3/gl32.h>
+ }
+ 
+ static int cursorTicker(void* data) {
+@@ -138,6 +139,20 @@ IHyprRenderer::IHyprRenderer() {
+         drmFreeVersion(DRMV);
+     }
+ 
++    // CHyprOpenGLImpl leaves the context unbound. glGetString is a no-op until it is current again.
++    const bool rebound = GL::g_pHyprOpenGL->m_eglDisplay && GL::g_pHyprOpenGL->m_eglContext != EGL_NO_CONTEXT &&
++        eglMakeCurrent(GL::g_pHyprOpenGL->m_eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, GL::g_pHyprOpenGL->m_eglContext);
++    if (const auto* glRenderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER))) {
++        std::string name{glRenderer};
++        std::ranges::transform(name, name.begin(), tolower);
++        if (name.contains("llvmpipe") || name.contains("softpipe") || name.contains("software rasterizer")) {
++            m_software = true;
++            Log::logger->log(Log::DEBUG, "Software renderer from GL_RENDERER: {}", name);
++        }
++    }
++    if (rebound)
++        eglMakeCurrent(GL::g_pHyprOpenGL->m_eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
++
+     if (m_nvidia)
+         Log::logger->log(Log::WARN, "NVIDIA detected, please remember to follow nvidia instructions on the wiki");
+ 
+diff --git a/src/render/gl/GLRenderbuffer.cpp b/src/render/gl/GLRenderbuffer.cpp
+index 794d035..0f4a10a 100644
+--- a/src/render/gl/GLRenderbuffer.cpp
++++ b/src/render/gl/GLRenderbuffer.cpp
+@@ -10,6 +10,7 @@
+ #include <hyprutils/signal/Signal.hpp>
+ 
+ #include <dlfcn.h>
++#include <drm_fourcc.h>
+ 
+ using namespace Render::GL;
+ 
+@@ -33,23 +34,44 @@ CGLRenderbuffer::~CGLRenderbuffer() {
+ 
+ CGLRenderbuffer::CGLRenderbuffer(SP<Aquamarine::IBuffer> buffer, uint32_t format) : IRenderbuffer(buffer, format) {
+     auto dma = buffer->dmabuf();
++    auto shm = buffer->shm();
+ 
+-    m_image = g_pHyprOpenGL->createEGLImage(dma);
+-    if (m_image == EGL_NO_IMAGE_KHR) {
+-        Log::logger->log(Log::ERR, "rb: createEGLImage failed");
++    glGenRenderbuffers(1, &m_rbo);
++    glBindRenderbuffer(GL_RENDERBUFFER, m_rbo);
++
++    uint32_t drmFormat = DRM_FORMAT_INVALID;
++    if (dma.success) {
++        m_image = g_pHyprOpenGL->createEGLImage(dma);
++        if (m_image == EGL_NO_IMAGE_KHR) {
++            Log::logger->log(Log::ERR, "rb: createEGLImage failed");
++            glBindRenderbuffer(GL_RENDERBUFFER, 0);
++            return;
++        }
++        g_pHyprOpenGL->m_proc.glEGLImageTargetRenderbufferStorageOES(GL_RENDERBUFFER, m_image);
++        drmFormat = dma.format;
++    } else if (shm.success) {
++        const int width  = static_cast<int>(shm.size.x);
++        const int height = static_cast<int>(shm.size.y);
++        if (width <= 0 || height <= 0) {
++            Log::logger->log(Log::ERR, "rb: shm buffer has no size");
++            glBindRenderbuffer(GL_RENDERBUFFER, 0);
++            return;
++        }
++        glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, width, height);
++        drmFormat = shm.format;
++    } else {
++        Log::logger->log(Log::ERR, "rb: buffer is neither dmabuf nor shm");
++        glBindRenderbuffer(GL_RENDERBUFFER, 0);
+         return;
+     }
+ 
+-    glGenRenderbuffers(1, &m_rbo);
+-    glBindRenderbuffer(GL_RENDERBUFFER, m_rbo);
+-    g_pHyprOpenGL->m_proc.glEGLImageTargetRenderbufferStorageOES(GL_RENDERBUFFER, m_image);
+     glBindRenderbuffer(GL_RENDERBUFFER, 0);
+ 
+     m_framebuffer = makeShared<CGLFramebuffer>();
+     glGenFramebuffers(1, &GLFB(m_framebuffer)->m_fb);
+     GLFB(m_framebuffer)->m_fbAllocated = true;
+     m_framebuffer->m_size              = buffer->size;
+-    m_framebuffer->m_drmFormat         = dma.format;
++    m_framebuffer->m_drmFormat         = drmFormat;
+     m_framebuffer->bind();
+     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_rbo);
+ 
+@@ -71,5 +93,19 @@ void CGLRenderbuffer::bind() {
+ }
+ 
+ void CGLRenderbuffer::unbind() {
++    // The nested compositor receives a wl_shm buffer, so commit the CPU pixels
++    // from the final framebuffer before handing the buffer to Aquamarine.
++    if (auto buffer = m_hlBuffer.lock()) {
++        if (const auto shm = buffer->shm(); shm.success) {
++            auto [data, format, length] = buffer->beginDataPtr(0);
++            if (data && shm.stride > 0 && shm.offset + size_t(shm.stride) * shm.size.y <= length) {
++                glBindFramebuffer(GL_READ_FRAMEBUFFER, GLFB(m_framebuffer)->getFBID());
++                glPixelStorei(GL_PACK_ROW_LENGTH, shm.stride / 4);
++                glReadPixels(0, 0, shm.size.x, shm.size.y, GL_BGRA_EXT, GL_UNSIGNED_BYTE, data + shm.offset);
++                glPixelStorei(GL_PACK_ROW_LENGTH, 0);
++            }
++            buffer->endDataPtr();
++        }
++    }
+     GLFB(m_framebuffer)->unbind();
+ }

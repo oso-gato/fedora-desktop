@@ -1,54 +1,103 @@
-# Omarchy on a Fedora VPS
+# Omarchy on a GPU-free Fedora VPS
 
-I interpreted “Omachi” as [Omarchy](https://github.com/omacom/omarchy).
-The host stays on Fedora. The desktop runs Arch Linux, Hyprland and the
-Omarchy shell inside [Webtop OS](https://github.com/joshyorko/webtop-os/tree/7a8cb8875bcb18186fdfc2c9615ead043a8baafa),
-a community image that streams the session to a browser through Selkies.
-The launcher pins the linux/amd64 manifest from that revision. The download
-is about 2.9 GB compressed. Allow extra space for extraction.
+Run an **Omarchy 4.6.1 session** in one rootless Podman container alongside
+[Fedora Dev](https://github.com/oso-gato/fedora-dev) on a
+[bootstrapped host](https://github.com/oso-gato/fedora-bootstrap).
+Webtop streams Hyprland to a browser through Selkies. Mesa llvmpipe renders
+on the CPU without `/dev/dri`, a virtual GPU or a host display module.
 
-**Check the VPS first.** Run `ls -l /dev/dri/renderD*` as the operator.
-You can pull the image on any x86-64 VPS. To start it you need a usable
-DRM render node from a supported GPU or virtual GPU.
+The [4.6.1 session](upgrade46/README.md) uses the upstream shell, commands,
+defaults and themes with Webtop's **4.5.0-3 Arch package base**, native
+applications and wallpapers. The version command reports both. Rebuild to
+upgrade. In-session package upgrades can overwrite these changes.
 
-## Run as the bootstrap operator
+## Run
+
+Use the non-root operator on x86-64. Start with 4 vCPUs and 8 GiB RAM
+for interactive use. Reserve more headroom if Dev will be busy. The pinned
+base image is about 2.9 GB compressed and the packaged desktop is about
+7.8 GB unpacked. Source builds also need temporary space for the toolchain.
+
+With the supplied OCI archive and checksum in this checkout
 
 ```sh
-./run.sh pull       # optional download only
-./run.sh            # prompts for a web password on first use
-podman logs fedora-desktop
-podman healthcheck run fedora-desktop
+sha256sum -c fedora-desktop-4.6.1.oci.tar.sha256
+podman load -i fedora-desktop-4.6.1.oci.tar
+podman tag be5c8ec284f3 localhost/fedora-desktop:4.6.1-cpu
+./run.sh
 ```
 
-On your own computer, run `ssh -N -L 3000:127.0.0.1:3000 core@YOUR_TAILSCALE_HOST`.
-Open [localhost:3000](http://localhost:3000) and sign in as `desktop`.
-Keep the port on loopback. The desktop user has sudo inside the container.
-Podman supplies the password as a runtime environment secret. Use a unique
-password and trust only the desktop's own applications with it.
+For a source build, run `./run.sh build` then `./run.sh`. The launcher
+also builds automatically when the local image is missing. `./run.sh pull`
+downloads just the pinned base. The build compiles inside a separate image
+stage, with two parallel compiler jobs by default. Set `JOBS=1` to conserve
+RAM. Reuse the resulting image while iterating.
 
-The named volume `fedora-desktop-config` holds the profile. Use `podman stop
-fedora-desktop` to stop and `./run.sh` to resume. To change the image, back
-up the profile and remove the stopped container before running the updated
-launcher. Pulling alone does not replace an existing container.
+Choose a unique web password at the hidden prompt. Podman injects the secret
+into the container environment. Applications inside the desktop can access
+it. The desktop account has container-local sudo. Keep port 3000 bound to
+loopback. On your own computer connect through Tailscale
 
-## What to verify on the VPS
+```sh
+ssh -N -L 3000:127.0.0.1:3000 core@YOUR_TAILSCALE_HOST
+```
 
-Upstream recommends a DRM render node. The launcher passes one accessible
-render node using crun's keep-groups option. Check device permissions and
-SELinux policy if access fails. In an isolated rootless Docker
-test of the image filesystem with no DRM device, Omarchy 4.5.0 was installed
-and the web service returned HTTP 401 without credentials and 200 after
-login. Hyprland 0.56.2 still crashed with `no allocator available`. The
-launcher therefore checks for the device before starting a new desktop.
-Native Podman and a GPU-backed session still need a live test. Check for Hyprland, then confirm
-you can open a terminal in the browser. Inspect
-`podman exec fedora-desktop tail /config/.local/state/omarchy/logs/hyprland.log`
-on failure. A VPS with a supported virtual GPU may be needed.
+Open [localhost:3000](http://localhost:3000) as `desktop`. Click inside the
+stream and press **Alt+Enter** for a terminal or **Alt+Space** for the menu.
+The initial display is 1280×720 at scale 1. CPU rendering prioritizes
+accessibility over high frame rates. System hardware controls such as Wi-Fi,
+Bluetooth and power management may be unavailable inside a container.
 
-## Why this image
+## Validate and maintain
 
-- [Webtop OS](https://github.com/joshyorko/webtop-os/blob/7a8cb8875bcb18186fdfc2c9615ead043a8baafa/compose.yaml) publishes a ready-to-pull OCI image and documents Podman Compose. It adapts desktop startup for containers.
-- [Omanywhere](https://github.com/cbyrd01/omanywhere) runs stock Omarchy with systemd and Gliff over SSH, including a CPU-only path with a host VKMS card. It requires a local build.
-- [Domarchy](https://github.com/overthinkinglabs/domarchy) runs a VM with an interactive installer inside Docker. That adds a virtualization requirement.
+- `./run.sh check` verifies HTTP 401 and 200, the session version, no DRM
+  device, the patched allocator in the compositor, Mesa's llvmpipe renderer,
+  a live output, Hyprland configuration and an Omarchy shell response.
+- In an isolated desktop session, test real browser input too. On a test
+  workstation with Playwright, Chromium and Tesseract already available,
+  run `CHROMIUM=/usr/bin/chromium node tests/browser.cjs < PASSWORD_FILE`
+  through the tunnel. The test opens a terminal, types a calculation and
+  reads the result from a browser screenshot. Use a private working directory
+  for `desktop.png` and `terminal.png`. The test assumes a US keyboard layout.
+- Use `podman stop fedora-desktop` and `./run.sh` to restart. The named
+  volume `fedora-desktop-config` preserves the profile. For replacement,
+  back up that volume, stop and rename the previous container, and launch
+  the new tagged image. Keep the previous image and profile snapshot for
+  rollback. Never share a live profile between simultaneous sessions.
+- The [host validation service](https://github.com/oso-gato/fedora-bootstrap/blob/main/CHECKS.md)
+  checks the deployed image ID and calls the installed health check.
+  Browser evidence is separate.
 
-The previous desktop is preserved on [superseded](https://github.com/oso-gato/fedora-desktop/tree/superseded).
+## Why Webtop
+
+[Webtop OS](https://github.com/joshyorko/webtop-os/tree/7a8cb8875bcb18186fdfc2c9615ead043a8baafa)
+already provides a Podman-compatible image, browser authentication,
+Wayland streaming and profile initialization. [Omanywhere](https://github.com/cbyrd01/omanywhere)
+can use host VKMS. [Domarchy](https://github.com/overthinkinglabs/domarchy)
+requires a VM. [DigitalOcean's Droplet](https://github.com/digitalocean/droplet-1-clicks/blob/a7d48c1f39cbc7894c02df59bb7629c2651d676a/omarchy-arch/listing.md)
+uses a virtual display and native RDP. We applied its remote shortcuts
+and scale settings and kept browser delivery. This avoids opening an RDP
+port or installing a display driver on the host.
+
+The unmodified Webtop login page worked without a GPU, but Hyprland stopped
+with `no allocator available`. This build patches Aquamarine 0.15.1 and
+Hyprland 0.56.2. The patches adapt
+[Tim Sonner's software renderer](https://github.com/timsonner/aquamarine-swrender/tree/a447f47f2e921bb780763c3c7a5e18f17b7bd317)
+and add a nested Wayland path. A surfaceless EGL context draws frames,
+then pixel readback fills shared-memory buffers for Webtop. The build
+pins the base by digest, compiler inputs by commit and the session by
+upstream release checksum. The community image is an explicit trust
+dependency. Its digest cannot establish the provenance of every included
+package. Keep host homes, Podman sockets and credentials out of the desktop.
+
+## Tested scope
+
+The supplied archive contains the pinned base plus a separately assembled
+layer from the compiled binaries and session files. Tested the OCI layout
+with Podman 6.2.1 inside an isolated Linux lab, a persistent config volume
+and no DRM device. The lab used a local socket relay in place of the SSH
+tunnel. Chromium displayed 4.6.1 and llvmpipe (LLVM 23.1.5). The terminal
+returned `cpu-test-2091` from `echo cpu-test-$((123*17))` before and after
+restart. The host probe passed for the matching image. A full source
+Containerfile rebuild, the VPS's SELinux policy, network performance and
+Tailscale access still need verification on the deployment target.
