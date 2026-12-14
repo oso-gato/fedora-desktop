@@ -93,7 +93,7 @@ with tempfile.TemporaryDirectory() as temporary:
 set -eu
 echo "$*" >> "$HOME/log"
 case "$1 $2" in
-  'unshare awk') exit 0 ;;
+  'unshare awk') exec awk "$3" "$HOME/uid_map" "$HOME/gid_map" ;;
   'pod exists') [[ $3 == omarchy-native ]] ;;
   'container exists') exit 1 ;;
   'image inspect')
@@ -149,10 +149,26 @@ if [[ $FAIL == hang ]]; then exec tail -f /dev/null; fi
 
     assert "full address:s:private.example:3389" in launch("profile", "private.example")[0]
     launch("profile", "bad/host", status=2)
+    # The rootless Podman image maps 979 and 1000 in different extents.
+    whole = "0 1000 1\n1 100000 65536\n"
+    split = "0 1000 1\n1 1 999\n1000 1001 64535\n"
+    uid, gid = base / "uid_map", base / "gid_map"
+    for left, right in [(split, "0 1000 1\n1 1 999\n1001 1002 64534\n"),
+                        ("0 1000 1\n1 100000 1000\n", whole)]:
+        uid.write_text(left)
+        gid.write_text(right)
+        _, calls = launch("trial", status=1)
+        assert "pod create" not in calls and "secret create" not in calls
+    uid.write_text(split)
+    gid.write_text(split)
     out, calls = launch("trial")
+    uid.write_text(whole)
+    gid.write_text(whole)
+    print("PASS split and contiguous ID maps, rejected missing UID and GID")
     assert "127.0.0.1::3389" in calls and "127.0.0.1::8080" in calls
     assert "omarchy-native-home" not in calls and "/home/desktop:rw," in calls
     assert calls.count("create --pod created-id") == 3
+    assert "-desktop --init " in calls
     assert calls.count("/usr/local/bin/desktop-check") == 1
     assert calls.count("secret rm omarchy-test-") == 2 and calls.count("pod rm -f created-id") == 1
     assert "pod rm -f omarchy-native" not in calls

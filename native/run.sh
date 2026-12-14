@@ -20,10 +20,15 @@ rdp_port=3389
 home=(-v "omarchy-native-home:/home/desktop:Z,U")
 
 check_mapping() {
-    # Arch downloads as alpm (979), the desktop and gateway use 1000 and 1001.
+    # Cover alpm (979) through the desktop and gateway (1000 and 1001).
+    # Rootless engines can split this interval across several map entries.
     if ! podman unshare awk '
-        { if ($1<=979 && $1+$3>1001) mapped[FILENAME]=1 }
-        END { exit(length(mapped)!=2) }
+        BEGIN { first = 979; last = 1001 }
+        {
+            for (id = first; id <= last; id++)
+                if ($1 <= id && id < $1 + $3) mapped[FILENAME, id] = 1
+        }
+        END { exit(length(mapped) != 2 * (last - first + 1)) }
     ' /proc/self/uid_map /proc/self/gid_map; then
         echo "Rootless Podman needs subordinate UID and GID ranges for the Arch and Guacamole users." >&2
         exit 1
@@ -138,7 +143,8 @@ fi
 
 created=$(podman pod create --label "io.fedora-desktop.recipe=$recipe" --shm-size=1g --name "$pod" -p "127.0.0.1:$rdp_port:3389" -p "127.0.0.1:$web_port:8080")
 common=(--pod "$created" --cap-drop=all --security-opt=no-new-privileges)
-podman create "${common[@]}" --name "$desktop" -e RDP_BIND=0.0.0.0:3389 --read-only \
+# dbus-run-session needs a signal-forwarding PID 1 for pod stop and trial cleanup.
+podman create "${common[@]}" --name "$desktop" --init -e RDP_BIND=0.0.0.0:3389 --read-only \
     --tmpfs /run/desktop:rw,mode=0700,U "${home[@]}" \
     --secret "$rdp_secret,target=rdp-password,uid=1000,mode=0400" "$desktop_id" >/dev/null
 podman create "${common[@]}" --name "$proxy" --entrypoint /opt/guacamole/sbin/guacd \

@@ -172,6 +172,25 @@ from the earlier Webtop image, with the new Omarchy session and binaries.
 The production Containerfile obtains its packages from Arch and never
 uses that image. A fresh network build remains unverified.
 
+**The packaged trial passed twice at native CPU speed.** A disposable
+Fedora 45 environment ran rootless Podman 6.2.1 with no GPU. It used
+the desktop fixture above, the digest-pinned guacd image and the gateway
+built from its pinned Apache parent. The outer lab isolated the engine
+and provided read-only sysfs for the nested containers. No ports were
+published outside the lab.
+
+| Entry point | Elapsed including cleanup | Foot PID at 1300×880 and 1024×724 |
+|---|---:|---:|
+| `native/run.sh trial` | 18 s | 1292 |
+| Repository `./run.sh trial` | 28 s | 1289 |
+
+Both runs started at 1920×1080, authenticated, received graphics, opened
+Foot with Alt+Enter and verified a command in that terminal after both
+resizes. Neither left a pod, container or secret. The launcher accepts
+the split ID ranges used by this engine and starts a small init process
+to forward shutdown signals. These results cover the packaged HTTP tunnel
+test with normal deadlines. They do not include a clean Arch rebuild.
+
 We also tested the pod in a disposable Fedora 44 VM with SELinux enforcing,
 rootless Podman 5.8.11, four emulated CPUs, no GPU and no KVM acceleration.
 The Apache gateway image was built from its pinned parent. The desktop
