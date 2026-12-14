@@ -1,8 +1,8 @@
 # One Omarchy desktop over RDP and the web
 
-**Experimental.** The CPU-only desktop and client handoff passed an isolated
-session test. A clean build and startup of the entire Podman pod still need
-verification on a Fedora host with access to the Arch package archive.
+**Validation scope.** Check the [engine comparison](ENGINES.md) for the
+tested paths and limitations. Verify a clean image build and trial on an
+isolated Fedora machine with access to the Arch archive before deployment.
 
 Hyprland keeps one resizable Wayland display called `hypr-rdp-1`. The
 [hypr-rdp server](https://github.com/MuNeNICK/hypr-rdp/tree/v0.1.10) captures
@@ -11,8 +11,11 @@ directly. A browser goes
 through [Apache Guacamole](https://guacamole.apache.org/doc/gug/guacamole-architecture.html)
 and its private guacd proxy to the same server.
 
-The latest authenticated connection takes control and disconnects the previous
-client. Close a client that keeps auto-reconnecting. Disconnecting leaves
+The latest accepted connection takes control and disconnects the previous
+client. Close the old client and disable automatic reconnection. If switching
+back immediately after a takeover, wait six seconds before reconnecting.
+Repeated reconnects during the server's [cooldown](ENGINES.md#switching-devices)
+can extend the delay. Disconnecting leaves
 windows and unsaved work in memory. Stopping the pod, logging out of
 Hyprland or rebooting ends the session. Save first. The named home volume
 retains files and settings across restarts.
@@ -24,11 +27,21 @@ rootless Podman subordinate UID and GID ranges. Podman runs the desktop and the 
 
 ```sh
 ./run.sh build
-./run.sh
+./run.sh trial
+./run.sh start
 ./run.sh check
 ```
 
-Allow time for startup before checking. On first start, save the two generated
+The launcher allows two minutes for the desktop, shell, guacd,
+gateway and extension to become ready. A trial then allows up to three
+minutes for its input and display test, even if a stalled tunnel stays open.
+It checks the actual tunnel, graphics, key
+input and server-side resize. It reports the image IDs and a hash of the
+recipe inputs, and uses no existing home volume. After an uncatchable
+termination, inspect `podman pod ps` and `podman secret ls` for the matching
+random `omarchy-test-` prefix before removing any leftover trial resources.
+
+On first start, save the two generated
 passwords in a password manager. Both logins use `omarchy`. The launcher
 stores the RDP password and private Guacamole XML as persistent Podman secrets.
 The XML contains both passwords in plaintext. Treat Podman storage, the desktop
@@ -54,19 +67,45 @@ ssh -N -o ExitOnForwardFailure=yes -L 13389:127.0.0.1:3389 -L 18080:127.0.0.1:80
 * Alt+Enter opens Foot. Alt+Space opens the menu. Alt+1 through Alt+4
   switch workspaces. Audio and file redirection are off.
 
+## Direct Tailscale access from iPhone, iPad and Mac
+
+For mobile access, an administrator can optionally proxy the two loopback
+listeners with [Tailscale Serve](https://tailscale.com/kb/1242/tailscale-serve).
+Restrict tailnet policy to your own devices and these ports first. Check
+`sudo tailscale serve status` and keep existing mappings intact. HTTPS needs
+MagicDNS and certificates enabled for the tailnet. Do not use Funnel or
+open public firewall ports.
+
+```sh
+sudo tailscale serve --bg --https=443 http://127.0.0.1:8080
+sudo tailscale serve --bg --tcp=3389 tcp://127.0.0.1:3389
+sudo tailscale serve status
+```
+
+Use the HTTPS name reported by Serve with `/guacamole/` appended. Add that
+same fully qualified host in Windows App on port 3389. For an importable
+Mac profile, run `./run.sh profile YOUR-HOST.YOUR-TAILNET.ts.net > omarchy.rdp`.
+It contains no password. Verify the RDP fingerprint separately. The TCP
+proxy preserves RDP's own TLS and Network Level Authentication.
+To retire only these mappings use `sudo tailscale serve --https=443 off`
+and `sudo tailscale serve --tcp=3389 off` if you created them.
+
 ## Window size and handoff
 
 Start with a fullscreen browser on a phone, tablet or laptop. On a large
 monitor, drag the browser to the window size you want. The Guacamole
 extension requests the visible content area in CSS pixels, independent of
-Retina density. After a 250 ms pause it sends a display update. Applications
+Retina density. It sends the latest size after a 140 ms pause and requests
+an intermediate size after 750 ms during a continuous drag. Applications
 can reflow because the Wayland display changes size. A late RDP control
 channel gets up to three retries. Pinch zoom is client-side.
 
-The browser preserves aspect ratio within 1920×1080 and rounds down to even
-dimensions. A 2400×1350 window requests 1920×1080. Tiny resize events below
-480×320 are ignored. This cap applies only to the web client. Leave automatic
-fit enabled. Browser chrome and safe areas can reduce usable space.
+The browser uses a 1920×1080 landscape or 1080×1920 portrait budget and
+rounds down to even dimensions. A 2400×1350 window requests 1920×1080.
+A 390×844 phone requests 390×844. A viewport under 100 CSS pixels on
+either axis is ignored during transitions. Very narrow windows scale a
+desktop of at least 320×240. Leave automatic fit enabled. Browser chrome
+and safe areas reduce usable space. The web limits do not apply to native RDP.
 
 For native RDP, use one display and turn off full Retina resolution.
 The following profiles use the SSH forward above and contain no passwords.
@@ -82,7 +121,6 @@ settings. Check the corresponding display options in your app.
 Use the browser for a resizable workspace if the RDP client has trouble
 changing resolution. Reconnecting alone can inherit the previous size.
 See the [AVC measurements and client settings](AVC.md) for version details.
-Close the first client before switching to avoid competing reconnects.
 
 For a handoff test, open Foot in the browser, run `echo $$` and leave it open.
 Connect over RDP, verify the same terminal history and run `echo $$` again.
@@ -91,18 +129,42 @@ Return through the browser and compare both shell process IDs. On the VPS,
 window address and PID at each step. The health check verifies the compositor,
 shell, listeners, HTTP endpoint and viewport extension. Use this separate test for interaction.
 
+For a visual check on a disposable desktop, connect over RDP first. From
+this directory on the test host, open a new full-screen test terminal.
+
+```sh
+podman exec -d fedora-desktop bash -ec '
+    export WAYLAND_DISPLAY=$(hyprctl -j instances | jq -er ".[0].wl_socket")
+    exec foot --fullscreen python -c "$1"
+' marker "$(cat ../tests/marker.py)"
+```
+
+Press `g` in the RDP window. Take control in the browser and check that
+the green patch is still visible. Resize, press `r`, and check for red.
+Return over RDP, verify red after another resize and press `g` again.
+Press `x` to close the test terminal. Allow six seconds between takeovers.
+
 To verify a resize on the host, run
 `podman exec fedora-desktop hyprctl -i 0 -j monitors` and compare the
 width and height before and after dragging. For automated checks, run
-`node ../tests/viewport.cjs`. The optional end-to-end test requires
-Playwright with Chromium and takes control of the active desktop. From a
-Bash shell on the pod host, run the following with a test profile.
+`node ../tests/viewport.cjs`. The optional end-to-end tests require
+Playwright with Chromium. They take control of the active desktop. Use a
+disposable test profile. From a Bash shell on the pod host run the following.
 
 ```sh
 read -rs -p 'Web password ' web_password
 printf '%s' "$web_password" | node ../tests/resize.cjs
+printf '%s' "$web_password" | node ../tests/resize.cjs --3x
+printf '%s' "$web_password" | node ../tests/measure.cjs
+printf '%s' "$web_password" | node ../tests/measure.cjs --keys
 unset web_password
 ```
+
+The resize test checks real monitor geometry through rapid drags at
+2× or 3× density. The measurement script reports Guacamole display time.
+With `--keys` it opens a full-screen Foot process with a small color target
+and times eight visible responses per size. The test reads pixels on
+the browser canvas. Set `CHROMIUM` to use an existing browser executable.
 
 ## Update and rotate credentials
 

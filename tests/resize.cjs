@@ -13,13 +13,13 @@ function monitor() {
     return outputs[0];
 }
 
-async function test(url, password, readMonitor) {
+async function test(url, password, readMonitor, density = 2) {
     const browser = await chromium.launch({
         executablePath: process.env.CHROMIUM, args: ['--disable-gpu']
     });
     try {
         const page = await browser.newPage({
-            viewport: {width: 1024, height: 724}, deviceScaleFactor: 2, hasTouch: true
+            viewport: {width: 1024, height: 724}, deviceScaleFactor: density, hasTouch: true
         });
         let tunnels = 0;
         page.on('websocket', ws => {
@@ -48,7 +48,11 @@ async function test(url, password, readMonitor) {
             console.log('PASS', width, height, '=>', w, h);
         }
         for (const [width, height, w, h] of [
-            [1024,724], [1376,1032], [1470,956], [1512,982], [1920,1080],
+            [1024,724], [360,784], [390,844], [844,390],
+            // Exercise a range of wider, nearly square unfolded viewports.
+            [640,512], [768,600], [844,680], [960,768], [390,844],
+            [1366,1024], [1024,1366], [1376,1032], [1032,1376],
+            [1470,956], [1512,982], [1920,1080],
             [2400,1350,1920,1080], [1301,881,1300,880], [1024,724]
         ]) {
             await page.setViewportSize({width, height});
@@ -84,7 +88,8 @@ async function test(url, password, readMonitor) {
 }
 
 if (require.main === module) {
-    test('http://127.0.0.1:8080/guacamole/', fs.readFileSync(0, 'utf8').trim(), monitor)
+    test('http://127.0.0.1:8080/guacamole/', fs.readFileSync(0, 'utf8').trim(),
+         monitor, process.argv.includes('--3x') ? 3 : 2)
         .catch(error => { console.error(error.message); process.exitCode = 1; });
 }
 module.exports = test;

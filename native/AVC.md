@@ -1,5 +1,10 @@
 # Freeform window resizing and H.264
 
+This report records the earlier codec decision. See the
+[server comparison](ENGINES.md) for the newer input and takeover tests.
+The current product requests AVC420. The older comparison below is retained
+for context.
+
 The server in this build is [hypr-rdp 0.1.10](https://github.com/MuNeNICK/hypr-rdp/releases/tag/v0.1.10).
 The direct RDP benchmark used **FreeRDP 3.34.2** as the client.
 For web access, **Apache Guacamole 1.6.0** acts as the RDP client and
@@ -25,8 +30,8 @@ Use [the dynamic profile](clients/omarchy-resize.rdp) with the SSH
 forward from [the connection guide](README.md). On a Mac, enable
 updating the session resolution when resizing if the app offers it.
 Use the browser when the app only offers fixed sizes. The browser
-fits the window locally during a drag and requests a new resolution
-after 250 ms without another resize event.
+fits the window locally during a drag. It requests an intermediate size
+during sustained movement and the final size once the drag settles.
 
 For the [patched Linux FreeRDP client](#freeform-drag-tests), run this from the native directory
 after establishing the SSH forward. Verify the certificate fingerprint
@@ -106,8 +111,9 @@ process and window address stayed the same, including after further
 resizing. Each takeover disconnects the previous viewer. Two clients
 cannot independently size the same display at once.
 
-Odd sizes round down to even dimensions. The browser caps output at
-1920×1080 and ignores transient resize events below 480×320. The direct
+Odd sizes round down to even dimensions. The current browser limit is
+1920×1080 in landscape and 1080×1920 in portrait. The extension ignores
+transient viewports below 100 CSS pixels on either axis. The direct
 RDP tests exercised larger sizes. No finite sample covers every possible
 window size or guarantees the behaviour of a different client.
 
