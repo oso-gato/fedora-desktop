@@ -1,0 +1,33 @@
+FreeRDP X11, based on upstream 3.34.2 (Apache-2.0).
+The local X11 window determines the session size in dynamic mode. A server
+acknowledgement for an earlier resize must not change the local window and
+generate a new ConfigureNotify. Keep the non-dynamic and fullscreen paths.
+diff --git a/client/X11/xf_client.c b/client/X11/xf_client.c
+index d55b8f6..6d4502b 100644
+--- a/client/X11/xf_client.c
++++ b/client/X11/xf_client.c
+@@ -373,12 +373,18 @@ static BOOL xf_desktop_resize(rdpContext* context)
+ 
+ 	if (!xfc->fullscreen)
+ 	{
+-		xf_ResizeDesktopWindow(
+-		    xfc, xfc->window,
+-		    WINPR_ASSERTING_INT_CAST(int,
+-		                             freerdp_settings_get_uint32(settings, FreeRDP_DesktopWidth)),
+-		    WINPR_ASSERTING_INT_CAST(int,
+-		                             freerdp_settings_get_uint32(settings, FreeRDP_DesktopHeight)));
++		/* A display update can acknowledge an earlier point in a live drag.
++		 * In dynamic mode the local window owns the target size. Applying
++		 * this stale acknowledgement to it queues a second, incorrect resize. */
++		if (!freerdp_settings_get_bool(settings, FreeRDP_DynamicResolutionUpdate))
++		{
++			xf_ResizeDesktopWindow(
++			    xfc, xfc->window,
++			    WINPR_ASSERTING_INT_CAST(int,
++			                             freerdp_settings_get_uint32(settings, FreeRDP_DesktopWidth)),
++			    WINPR_ASSERTING_INT_CAST(int,
++			                             freerdp_settings_get_uint32(settings, FreeRDP_DesktopHeight)));
++		}
+ 	}
+ 	else
+ 	{

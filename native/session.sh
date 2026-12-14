@@ -77,6 +77,6 @@ shell_pid=$!
 # The display belongs to the compositor and outlives every client connection.
 hypr-rdp --bind "${RDP_BIND:-127.0.0.1:3389}" --username omarchy \
     --password-file /run/secrets/rdp-password --cert "$state/cert.pem" --key "$state/key.pem" \
-    --capture-mode wlr --h264-backend software --fps 30 --audio-mode off --file-transfer-mode off &
+    --capture-mode wlr --egfx-codec avc420 --h264-backend software --fps 30 --audio-mode off --file-transfer-mode off &
 rdp_pid=$!
 wait -n "$compositor" "$shell_pid" "$rdp_pid"

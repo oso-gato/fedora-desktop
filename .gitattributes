@@ -1,2 +1,3 @@
 cpu/*.patch -whitespace
 native/*.patch -whitespace
+native/clients/*.patch -whitespace
