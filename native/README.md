@@ -22,8 +22,11 @@ retains files and settings across restarts.
 
 ## Start on the Fedora Bootstrap host
 
-Run from this directory as the non-root operator on x86-64 with the usual
-rootless Podman subordinate UID and GID ranges. Podman runs the desktop and the two Apache services together. No Portainer setup is needed.
+Run from this directory as the non-root operator on x86-64. Rootless Podman
+needs its standard init helper (catatonit on Fedora) and UID and GID maps
+covering container IDs 979 through 1001. Separate ranges can cover these
+IDs. Podman runs the desktop and the two Apache services together.
+No Portainer setup is needed.
 
 ```sh
 ./run.sh build
