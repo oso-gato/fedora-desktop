@@ -1,4 +1,6 @@
-# Resizing one Omarchy desktop
+# Earlier benchmark with hypr-rdp 0.1.6
+
+For the current server and freeform window tests see [AVC420 and live resizing](AVC.md).
 
 Use the [native launcher](README.md) for a browser and RDP that take turns
 on one session. Prefer the browser when frequently resizing a window.

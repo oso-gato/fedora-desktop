@@ -5,9 +5,9 @@ session test. A clean build and startup of the entire Podman pod still need
 verification on a Fedora host with access to the Arch package archive.
 
 Hyprland keeps one resizable Wayland display called `hypr-rdp-1`. The
-[hypr-rdp server](https://github.com/MuNeNICK/hypr-rdp/tree/v0.1.6) captures
-that output and adjusts its resolution for the active client. A native RDP client
-connects directly. A browser goes
+[hypr-rdp server](https://github.com/MuNeNICK/hypr-rdp/tree/v0.1.10) captures
+that output and adjusts its resolution for the active client. A native RDP client connects
+directly. A browser goes
 through [Apache Guacamole](https://guacamole.apache.org/doc/gug/guacamole-architecture.html)
 and its private guacd proxy to the same server.
 
@@ -68,12 +68,20 @@ dimensions. A 2400×1350 window requests 1920×1080. Tiny resize events below
 480×320 are ignored. This cap applies only to the web client. Leave automatic
 fit enabled. Browser chrome and safe areas can reduce usable space.
 
-For native RDP, select a single display and enable dynamic resolution
-if available. Disable full Retina resolution. Start with a logical size
-from the [measurements](BENCHMARK.md). If the client only stretches the
-picture or disconnects during a resize, reconnect and adjust the window
-once. A reconnect alone can inherit the previous display size. If the app
-does not send display updates, use the browser to set the size first.
+For native RDP, use one display and turn off full Retina resolution.
+The following profiles use the SSH forward above and contain no passwords.
+Verify the certificate as described above. Some clients ignore imported
+settings. Check the corresponding display options in your app.
+
+* [Resize the desktop](clients/omarchy-resize.rdp) enables dynamic
+  resolution. Applications can reflow when you drag a window edge.
+* [Fit the existing desktop](clients/omarchy-fit.rdp) turns off dynamic
+  resolution and enables local scaling for older clients. Applications
+  keep their layout. Text may soften as the client scales the image.
+
+Use the browser for a resizable workspace if the RDP client has trouble
+changing resolution. Reconnecting alone can inherit the previous size.
+See the [AVC measurements and client settings](AVC.md) for version details.
 Close the first client before switching to avoid competing reconnects.
 
 For a handoff test, open Foot in the browser, run `echo $$` and leave it open.
@@ -101,7 +109,9 @@ unset web_password
 Build once per version and reuse the image. After saving work, run
 `./run.sh stop` and `podman pod rm omarchy-native` to retire the containers.
 Run `./run.sh build` for a changed image and `./run.sh` to recreate the pod.
-The profile stays in `omarchy-native-home`. Upgrading from the fixed display
+The profile stays in `omarchy-native-home`. The upgrade from hypr-rdp 0.1.6
+with the resizable profile to 0.1.10 reuses the same credentials.
+Upgrading from the earlier fixed display
 creates a new password pair because the old mapping pins the resolution.
 Save the new credentials. The old `omarchy-rdp` and `omarchy-mapping` secrets
 remain available for rollback until you remove them.

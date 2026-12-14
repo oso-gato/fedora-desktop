@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 test ! -e /dev/dri
+hypr-rdp --version | grep -Fx "hypr-rdp 0.1.10"
 pid=$(pgrep -xo Hyprland)
 grep -q '/opt/native/lib/libaquamarine.so' "/proc/$pid/maps"
 grep -q 'libgallium' "/proc/$pid/maps"

@@ -26,7 +26,7 @@ printf '#!/bin/sh\necho "4.6.1 (source session)"\n' > "$dest/bin/omarchy-version
 fetch backgrounds omacom/omarchy-themes-backgrounds 9296ce85bd77913e15ec20176d72e6d57d698295
 install -m644 backgrounds/tokyo-night/0-liftoff.webp /opt/native/background.webp
 
-fetch rdp MuNeNICK/hypr-rdp 8744778de2eb9add74224d57fac399aba6039a26
+fetch rdp MuNeNICK/hypr-rdp 55f57ef5643560fcfed9ccdeef4d7689507b49e3
 bash /recipe/fetch-rdp.sh
 install -Dm755 hypr-rdp /opt/native/bin/hypr-rdp
 for src in aquamarine Hyprland backgrounds rdp glaze; do

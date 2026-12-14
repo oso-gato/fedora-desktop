@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$(realpath "$0")")"
 [[ $(uname -m) == x86_64 && $EUID != 0 ]] || { echo "Use rootless Podman on x86-64." >&2; exit 1; }
 pod=omarchy-native
-image=localhost/fedora-desktop:4.6.1-resize
+image=localhost/fedora-desktop:4.6.1-rdp-0.1.10
 guacd=docker.io/guacamole/guacd:1.6.0@sha256:f39258e35244b6bf79bc6ac4e60eee176aea6f6a5adb13e8c3090e48df8ae515
 web=localhost/fedora-desktop-web:1.6.0-fit
 check_mapping() {
@@ -37,7 +37,8 @@ case ${1:-start} in
     *) echo 'Usage: ./run.sh [build|start|check|stop]' >&2; exit 2 ;;
 esac
 if podman pod exists "$pod"; then
-    if ! podman secret exists omarchy-resize-mapping; then
+    if ! podman secret exists omarchy-resize-mapping ||
+        [[ $(podman container inspect --format '{{.ImageName}}' fedora-desktop) != "$image" ]]; then
         echo "Existing pod uses the previous profile. Follow the upgrade steps in native/README.md." >&2
         exit 1
     fi
