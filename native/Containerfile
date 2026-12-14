@@ -1,0 +1,39 @@
+# x86-64. Keep builds and the runtime on the same signed Arch package snapshot.
+FROM docker.io/library/archlinux:base-devel@sha256:6fffcf3bdd36db50c688ec6dbb3cbf563eea7386f952bff0d697af98077ff2a3 AS base
+RUN echo 'Server = https://archive.archlinux.org/repos/2026/11/20/$repo/os/$arch' >/etc/pacman.d/mirrorlist && \
+    pacman -Syyuu --noconfirm --needed hyprland libei mesa libva libpipewire dbus \
+        qt6-imageformats qt6-multimedia qt6-svg qt6-wayland qt6-declarative qt6-base \
+        cpptrace jemalloc polkit hicolor-icon-theme ttf-jetbrains-mono-nerd noto-fonts noto-fonts-emoji \
+        foot xdg-terminal-exec jq openssl git perl gum python procps-ng iproute2 \
+        wl-clipboard grim slurp xdg-utils xorg-xwayland && pacman -Scc --noconfirm
+
+FROM base AS builder
+RUN pacman -S --noconfirm --needed cmake ninja python wayland-protocols libdisplay-info \
+        hwdata seatd hyprwire glslang cli11 qt6-shadertools spirv-tools vulkan-headers
+WORKDIR /src
+COPY sources.sh fetch-rdp.sh *.patch /recipe/
+RUN bash /recipe/sources.sh
+ARG JOBS=2
+COPY compile.sh /recipe/
+RUN bash /recipe/compile.sh && \
+    install -Dm755 /opt/native/bin/Hyprland /bundle/bin/Hyprland && \
+    install -Dm755 /opt/native/lib/libaquamarine.so.14 /bundle/lib/libaquamarine.so.14 && \
+    cp -r /opt/native/licenses /opt/native/omarchy /opt/native/background.webp /bundle/ && \
+    cp /opt/native/bin/hypr-rdp /bundle/bin/
+COPY quickshell.sh /recipe/
+RUN bash /recipe/quickshell.sh
+
+FROM base
+COPY --from=builder /qs/usr/ /usr/
+COPY --from=builder /bundle/ /opt/native/
+COPY --chmod=755 session.sh /opt/native/session.sh
+COPY --chmod=755 desktop-check /usr/local/bin/desktop-check
+ENV HOME=/home/desktop XDG_RUNTIME_DIR=/run/desktop LANG=C.UTF-8 \
+    OMARCHY_PATH=/opt/native/omarchy PATH=/opt/native/bin:/opt/native/omarchy/bin:/usr/local/bin:/usr/bin
+RUN useradd -m -u 1000 -s /bin/bash desktop && \
+    ln -s /opt/native/omarchy /usr/share/omarchy && dbus-uuidgen --ensure=/etc/machine-id && \
+    ldd /opt/native/bin/Hyprland | grep '=> /opt/native/lib/libaquamarine.so.14' && \
+    quickshell --version && hypr-rdp --version
+USER 1000:1000
+WORKDIR /home/desktop
+ENTRYPOINT ["dbus-run-session","--","bash","/opt/native/session.sh"]

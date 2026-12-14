@@ -1,0 +1,128 @@
+diff --git a/include/aquamarine/allocator/Allocator.hpp b/include/aquamarine/allocator/Allocator.hpp
+index 2dc1ee5..676fad6 100644
+--- a/include/aquamarine/allocator/Allocator.hpp
++++ b/include/aquamarine/allocator/Allocator.hpp
+@@ -17,6 +17,7 @@ namespace Aquamarine {
+     enum eAllocatorType {
+         AQ_ALLOCATOR_TYPE_GBM = 0,
+         AQ_ALLOCATOR_TYPE_DRM_DUMB,
++        AQ_ALLOCATOR_TYPE_OFFSCREEN,
+     };
+ 
+     class IAllocator {
+diff --git a/src/allocator/Swapchain.cpp b/src/allocator/Swapchain.cpp
+index edc4aff..457e03f 100644
+--- a/src/allocator/Swapchain.cpp
++++ b/src/allocator/Swapchain.cpp
+@@ -52,7 +52,7 @@ bool Aquamarine::CSwapchain::reconfigure(const SSwapchainOptions& options_) {
+ 
+     options = options_;
+     if (options.format == DRM_FORMAT_INVALID)
+-        options.format = buffers.at(0)->dmabuf().format;
++        options.format = DRM_FORMAT_XRGB8888;
+ 
+     allocator->getBackend()->log(AQ_LOG_DEBUG,
+                                  std::format("Swapchain: Reconfigured a swapchain to {} {} of length {}", options.size, fourccToName(options.format), options.length));
+diff --git a/src/backend/Backend.cpp b/src/backend/Backend.cpp
+index dbd7147..ab5282f 100644
+--- a/src/backend/Backend.cpp
++++ b/src/backend/Backend.cpp
+@@ -118,6 +118,33 @@ Aquamarine::CBackend::~CBackend() {
+     implementations.clear();
+ }
+ 
++// Dedicated headless build. The GL renderbuffer owns the pixels. No
++// scanout allocation, DRM file descriptor or external Wayland server.
++namespace {
++    class Surface final : public IBuffer {
++      public:
++        explicit Surface(const SAllocatorBufferParams& p) { size = p.size; }
++        ~Surface() override { events.destroy.emit(); }
++        eBufferCapability caps() override { return BUFFER_CAPABILITY_NONE; }
++        eBufferType type() override { return BUFFER_TYPE_MISC; }
++        void update(const Hyprutils::Math::CRegion&) override {}
++        bool isSynchronous() override { return true; }
++        bool good() override { return size.x > 0 && size.y > 0; }
++    };
++
++    class SurfacePool final : public IAllocator {
++        CWeakPointer<CBackend> owner;
++      public:
++        explicit SurfacePool(CWeakPointer<CBackend> b) : owner(b) {}
++        SP<IBuffer> acquire(const SAllocatorBufferParams& p, SP<CSwapchain>) override {
++            return makeShared<Surface>(p);
++        }
++        SP<CBackend> getBackend() override { return owner.lock(); }
++        int drmFD() override { return -1; }
++        eAllocatorType type() override { return AQ_ALLOCATOR_TYPE_OFFSCREEN; }
++    };
++}
++
+ bool Aquamarine::CBackend::start() {
+     log(AQ_LOG_DEBUG, "Starting the Aquamarine backend!");
+ 
+@@ -159,24 +186,9 @@ bool Aquamarine::CBackend::start() {
+         return failed;
+     });
+ 
+-    // TODO: obviously change this when (if) we add different allocators.
+-    for (auto const& b : implementations) {
+-        if (b->drmFD() >= 0) {
+-            auto fd = reopenDRMNode(b->drmFD());
+-            if (fd < 0) {
+-                // this is critical, we cannot create an allocator properly
+-                log(AQ_LOG_CRITICAL, "Failed to create an allocator (reopenDRMNode failed)");
+-                return false;
+-            }
+-            primaryAllocator = CGBMAllocator::create(fd, self);
+-            break;
+-        }
+-    }
+-
+-    if (!primaryAllocator && (implementations.empty() || implementations.at(0)->type() != AQ_BACKEND_NULL)) {
+-        log(AQ_LOG_CRITICAL, "Cannot open backend: no allocator available");
++    if (implementations.size() != 1 || implementations.front()->type() != AQ_BACKEND_HEADLESS)
+         return false;
+-    }
++    primaryAllocator = makeShared<SurfacePool>(self);
+ 
+     ready = true;
+     for (auto const& b : implementations) {
+diff --git a/src/backend/Headless.cpp b/src/backend/Headless.cpp
+index 179b850..5d1b17e 100644
+--- a/src/backend/Headless.cpp
++++ b/src/backend/Headless.cpp
+@@ -161,23 +161,7 @@ std::vector<SDRMFormat> Aquamarine::CHeadlessBackend::getRenderFormats() {
+         return impl->getRenderableFormats();
+     }
+ 
+-    // formats probably supported by EGL
+-    return {SDRMFormat{.drmFormat = DRM_FORMAT_XRGB8888, .modifiers = {DRM_FORMAT_INVALID}},
+-            SDRMFormat{.drmFormat = DRM_FORMAT_XBGR8888, .modifiers = {DRM_FORMAT_INVALID}},
+-            SDRMFormat{.drmFormat = DRM_FORMAT_RGBX8888, .modifiers = {DRM_FORMAT_INVALID}},
+-            SDRMFormat{.drmFormat = DRM_FORMAT_BGRX8888, .modifiers = {DRM_FORMAT_INVALID}},
+-            SDRMFormat{.drmFormat = DRM_FORMAT_ARGB8888, .modifiers = {DRM_FORMAT_INVALID}},
+-            SDRMFormat{.drmFormat = DRM_FORMAT_ABGR8888, .modifiers = {DRM_FORMAT_INVALID}},
+-            SDRMFormat{.drmFormat = DRM_FORMAT_RGBA8888, .modifiers = {DRM_FORMAT_INVALID}},
+-            SDRMFormat{.drmFormat = DRM_FORMAT_BGRA8888, .modifiers = {DRM_FORMAT_INVALID}},
+-            SDRMFormat{.drmFormat = DRM_FORMAT_XRGB2101010, .modifiers = {DRM_FORMAT_MOD_LINEAR}},
+-            SDRMFormat{.drmFormat = DRM_FORMAT_XBGR2101010, .modifiers = {DRM_FORMAT_MOD_LINEAR}},
+-            SDRMFormat{.drmFormat = DRM_FORMAT_RGBX1010102, .modifiers = {DRM_FORMAT_MOD_LINEAR}},
+-            SDRMFormat{.drmFormat = DRM_FORMAT_BGRX1010102, .modifiers = {DRM_FORMAT_MOD_LINEAR}},
+-            SDRMFormat{.drmFormat = DRM_FORMAT_ARGB2101010, .modifiers = {DRM_FORMAT_MOD_LINEAR}},
+-            SDRMFormat{.drmFormat = DRM_FORMAT_ABGR2101010, .modifiers = {DRM_FORMAT_MOD_LINEAR}},
+-            SDRMFormat{.drmFormat = DRM_FORMAT_RGBA1010102, .modifiers = {DRM_FORMAT_MOD_LINEAR}},
+-            SDRMFormat{.drmFormat = DRM_FORMAT_BGRA1010102, .modifiers = {DRM_FORMAT_MOD_LINEAR}}};
++    return {SDRMFormat{.drmFormat = DRM_FORMAT_XRGB8888, .modifiers = {DRM_FORMAT_MOD_INVALID}}};
+ }
+ 
+ std::vector<SDRMFormat> Aquamarine::CHeadlessBackend::getCursorFormats() {
+@@ -199,7 +183,7 @@ bool Aquamarine::CHeadlessBackend::createOutput(const std::string& name) {
+ 
+     auto output = SP<CHeadlessOutput>(new CHeadlessOutput(outputName, self.lock()));
+     outputs.emplace_back(output);
+-    output->modes.emplace_back(SP<SOutputMode>(new SOutputMode(Vector2D{1920, 1080}, 60000, true)));
++    output->modes.emplace_back(SP<SOutputMode>(new SOutputMode(Vector2D{1280, 720}, 30000, true)));
+     output->swapchain = CSwapchain::create(backend->primaryAllocator, self.lock());
+     output->self      = output;
+     backend->events.newOutput.emit(SP<IOutput>(output));

@@ -1,0 +1,9 @@
+*
+!Containerfile
+!*.patch
+!compile.sh
+!desktop-check
+!fetch-rdp.sh
+!quickshell.sh
+!session.sh
+!sources.sh

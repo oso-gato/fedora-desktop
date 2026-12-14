@@ -1,0 +1,187 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index cf7f53a..89b4944 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -89,7 +89,7 @@ if(CMAKE_BUILD_TYPE MATCHES Debug OR CMAKE_BUILD_TYPE MATCHES DEBUG)
+   add_compile_definitions(HYPRLAND_DEBUG)
+   set(BUILD_TESTING ON)
+ else()
+-  add_compile_options(-O3)
++  add_compile_options(-O1)
+   message(STATUS "Configuring Hyprland in Release with CMake")
+   set(BUILD_TESTING OFF)
+ endif()
+diff --git a/src/Compositor.cpp b/src/Compositor.cpp
+index 1d2d8b9..4837ab3 100644
+--- a/src/Compositor.cpp
++++ b/src/Compositor.cpp
+@@ -311,12 +311,6 @@ void CCompositor::initServer(std::string socketName, int socketFd) {
+     option.backendType        = Aquamarine::eBackendType::AQ_BACKEND_HEADLESS;
+     option.backendRequestMode = Aquamarine::eBackendRequestMode::AQ_BACKEND_REQUEST_MANDATORY;
+     implementations.emplace_back(option);
+-    option.backendType        = Aquamarine::eBackendType::AQ_BACKEND_DRM;
+-    option.backendRequestMode = Aquamarine::eBackendRequestMode::AQ_BACKEND_REQUEST_IF_AVAILABLE;
+-    implementations.emplace_back(option);
+-    option.backendType        = Aquamarine::eBackendType::AQ_BACKEND_WAYLAND;
+-    option.backendRequestMode = Aquamarine::eBackendRequestMode::AQ_BACKEND_REQUEST_FALLBACK;
+-    implementations.emplace_back(option);
+ 
+     m_aqBackend = CBackend::create(implementations, options);
+ 
+diff --git a/src/managers/ProtocolManager.cpp b/src/managers/ProtocolManager.cpp
+index bf20269..bb6c89e 100644
+--- a/src/managers/ProtocolManager.cpp
++++ b/src/managers/ProtocolManager.cpp
+@@ -229,7 +229,7 @@ CProtocolManager::CProtocolManager() {
+     PROTO::screencopy         = makeUnique<CScreencopyProtocol>(&zwlr_screencopy_manager_v1_interface, 3, "Screencopy");
+     PROTO::toplevelExport     = makeUnique<CToplevelExportProtocol>(&hyprland_toplevel_export_manager_v1_interface, 2, "ToplevelExport");
+     PROTO::imageCaptureSource = makeUnique<CImageCaptureSourceProtocol>(); // ctor inits actual protos, output and toplevel
+-    PROTO::imageCopyCapture   = makeUnique<CImageCopyCaptureProtocol>(&ext_image_copy_capture_manager_v1_interface, 1, "ImageCopyCapture");
++    // hypr-rdp uses wlr-screencopy and shared memory.
+ 
+     if (*PENABLECM)
+         PROTO::colorManagement = makeUnique<CColorManagementProtocol>(&wp_color_manager_v1_interface, *PCMV1_2 ? 3 : 1, "ColorManagement", *PDEBUGCM);
+@@ -255,11 +255,7 @@ CProtocolManager::CProtocolManager() {
+         }
+     }
+ 
+-    if (!g_pHyprRenderer->getDRMFormats().empty()) {
+-        PROTO::mesaDRM  = makeUnique<CMesaDRMProtocol>(&wl_drm_interface, 2, "MesaDRM");
+-        PROTO::linuxDma = makeUnique<CLinuxDMABufV1Protocol>(&zwp_linux_dmabuf_v1_interface, 5, "LinuxDMABUF");
+-    } else
+-        Log::logger->log(Log::WARN, "ProtocolManager: Not binding linux-dmabuf and MesaDRM: DMABUF not available");
++    // Only wl_shm capture is available in this build.
+ }
+ 
+ CProtocolManager::~CProtocolManager() {
+diff --git a/src/output/Monitor.cpp b/src/output/Monitor.cpp
+index e69d8dd..951488c 100644
+--- a/src/output/Monitor.cpp
++++ b/src/output/Monitor.cpp
+@@ -2642,7 +2642,7 @@ void CMonitorState::ensureBufferPresent() {
+     }
+ 
+     if (STATE.buffer) {
+-        if (const auto params = STATE.buffer->dmabuf(); params.success && params.format == m_owner->m_drmFormat)
++        if (STATE.buffer->type() == Aquamarine::BUFFER_TYPE_MISC && STATE.buffer->size == m_owner->m_pixelSize)
+             return;
+     }
+ 
+diff --git a/src/protocols/Screencopy.cpp b/src/protocols/Screencopy.cpp
+index 75c2302..d0cf539 100644
+--- a/src/protocols/Screencopy.cpp
++++ b/src/protocols/Screencopy.cpp
+@@ -88,9 +88,6 @@ CScreencopyFrame::CScreencopyFrame(SP<CZwlrScreencopyFrameV1> resource_, WP<CScr
+     m_resource->sendBuffer(NFormatUtils::drmToShm(format), bufSize.x, bufSize.y, stride);
+ 
+     if (m_resource->version() >= 3) {
+-        if LIKELY (format != DRM_FORMAT_INVALID)
+-            m_resource->sendLinuxDmabuf(format, bufSize.x, bufSize.y);
+-
+         m_resource->sendBufferDone();
+     }
+ }
+diff --git a/src/render/OpenGL.cpp b/src/render/OpenGL.cpp
+index baee1ad..1d4dd08 100644
+--- a/src/render/OpenGL.cpp
++++ b/src/render/OpenGL.cpp
+@@ -158,7 +158,7 @@ void CHyprOpenGLImpl::initEGL(bool gbm) {
+ 
+     attrs.push_back(EGL_NONE);
+ 
+-    m_eglDisplay = m_proc.eglGetPlatformDisplayEXT(gbm ? EGL_PLATFORM_GBM_KHR : EGL_PLATFORM_DEVICE_EXT, gbm ? m_gbmDevice : m_eglDevice, attrs.data());
++    m_eglDisplay = m_proc.eglGetPlatformDisplayEXT(0x31DD /* EGL_PLATFORM_SURFACELESS_MESA */, nullptr, attrs.data());
+     if (m_eglDisplay == EGL_NO_DISPLAY)
+         RASSERT(false, "EGL: failed to create a platform display");
+ 
+@@ -329,33 +329,8 @@ CHyprOpenGLImpl::CHyprOpenGLImpl() : m_drmFD(g_pCompositor->m_drmRenderNode.fd >
+ 
+     RASSERT(eglBindAPI(EGL_OPENGL_ES_API) != EGL_FALSE, "Couldn't bind to EGL's opengl ES API. This means your gpu driver f'd up. This is not a hyprland issue.");
+ 
+-    bool success = false;
+-    if (EGLEXTENSIONS.contains("EXT_platform_device") || !m_proc.eglQueryDevicesEXT || !m_proc.eglQueryDeviceStringEXT) {
+-        m_eglDevice = eglDeviceFromDRMFD(m_drmFD);
+-
+-        if (m_eglDevice != EGL_NO_DEVICE_EXT) {
+-            success = true;
+-            initEGL(false);
+-        }
+-    }
+-
+-    if (!success) {
+-        Log::logger->log(Log::WARN, "EGL: EXT_platform_device or EGL_EXT_device_query not supported, using gbm");
+-        if (EGLEXTENSIONS.contains("KHR_platform_gbm")) {
+-            success = true;
+-            m_gbmFD = CFileDescriptor{openRenderNode(m_drmFD)};
+-            if (!m_gbmFD.isValid())
+-                RASSERT(false, "Couldn't open a gbm fd");
+-
+-            m_gbmDevice = gbm_create_device(m_gbmFD.get());
+-            if (!m_gbmDevice)
+-                RASSERT(false, "Couldn't open a gbm device");
+-
+-            initEGL(true);
+-        }
+-    }
+-
+-    RASSERT(success, "EGL does not support KHR_platform_gbm or EXT_platform_device, this is an issue with your gpu driver.");
++    RASSERT(EGLEXTENSIONS.contains("EGL_MESA_platform_surfaceless"), "This desktop requires surfaceless Mesa");
++    initEGL(false);
+ 
+     auto* const EXTENSIONS = rc<const char*>(glGetString(GL_EXTENSIONS));
+     RASSERT(EXTENSIONS, "Couldn't retrieve openGL extensions!");
+diff --git a/src/render/Renderer.cpp b/src/render/Renderer.cpp
+index 249f084..c02dcd7 100644
+--- a/src/render/Renderer.cpp
++++ b/src/render/Renderer.cpp
+@@ -138,6 +138,7 @@ IHyprRenderer::IHyprRenderer() {
+         drmFreeVersion(DRMV);
+     }
+ 
++    m_software = true;
+     if (m_nvidia)
+         Log::logger->log(Log::WARN, "NVIDIA detected, please remember to follow nvidia instructions on the wiki");
+ 
+diff --git a/src/render/gl/GLRenderbuffer.cpp b/src/render/gl/GLRenderbuffer.cpp
+index 794d035..56c6140 100644
+--- a/src/render/gl/GLRenderbuffer.cpp
++++ b/src/render/gl/GLRenderbuffer.cpp
+@@ -32,24 +32,16 @@ CGLRenderbuffer::~CGLRenderbuffer() {
+ }
+ 
+ CGLRenderbuffer::CGLRenderbuffer(SP<Aquamarine::IBuffer> buffer, uint32_t format) : IRenderbuffer(buffer, format) {
+-    auto dma = buffer->dmabuf();
+-
+-    m_image = g_pHyprOpenGL->createEGLImage(dma);
+-    if (m_image == EGL_NO_IMAGE_KHR) {
+-        Log::logger->log(Log::ERR, "rb: createEGLImage failed");
+-        return;
+-    }
+-
+     glGenRenderbuffers(1, &m_rbo);
+     glBindRenderbuffer(GL_RENDERBUFFER, m_rbo);
+-    g_pHyprOpenGL->m_proc.glEGLImageTargetRenderbufferStorageOES(GL_RENDERBUFFER, m_image);
++    glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, buffer->size.x, buffer->size.y);
+     glBindRenderbuffer(GL_RENDERBUFFER, 0);
+ 
+     m_framebuffer = makeShared<CGLFramebuffer>();
+     glGenFramebuffers(1, &GLFB(m_framebuffer)->m_fb);
+     GLFB(m_framebuffer)->m_fbAllocated = true;
+     m_framebuffer->m_size              = buffer->size;
+-    m_framebuffer->m_drmFormat         = dma.format;
++    m_framebuffer->m_drmFormat         = DRM_FORMAT_XRGB8888;
+     m_framebuffer->bind();
+     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_rbo);
+ 
+diff --git a/src/state/FallbackState.cpp b/src/state/FallbackState.cpp
+index cce8b65..55f1266 100644
+--- a/src/state/FallbackState.cpp
++++ b/src/state/FallbackState.cpp
+@@ -111,6 +111,7 @@ void CFallbackStateKeeper::initOutput() {
+         return;
+     }
+ 
++    headless->createOutput("DESKTOP");
+     if (!headless->createOutput(FALLBACK_OUTPUT_NAME))
+         Log::logger->log(Log::ERR, "[FallbackStateKeeper] Failed to create the fallback output?!");
+ }
