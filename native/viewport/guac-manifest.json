@@ -1,0 +1,6 @@
+{
+    "guacamoleVersion": "1.6.0",
+    "name": "Omarchy viewport",
+    "namespace": "omarchy-viewport",
+    "js": ["viewport.js"]
+}
