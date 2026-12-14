@@ -16,7 +16,6 @@ if [[ ! -f .config/hypr/hyprland.lua ]]; then
     sed -i '/^require("default.hypr.omarchy")/i package.loaded["default.hypr.autostart"] = true' .config/hypr/hyprland.lua
     cat >>.config/hypr/monitors.lua <<'LUA'
 hl.env("GDK_SCALE", "1")
-hl.monitor({ output = "DESKTOP", mode = "1280x720@30", position = "0x0", scale = 1 })
 LUA
     cat >>.config/hypr/bindings.lua <<'LUA'
 o.rebind("SUPER + RETURN", "Terminal", "foot")
@@ -60,6 +59,12 @@ for ((attempt=0; attempt<200; attempt++)); do
     sleep .1
 done
 : "${ready:?Missing DESKTOP output}"
+# Adopt a single managed output before starting the shell. A fixed --output
+# makes hypr-rdp scale pixels instead of changing the Wayland workspace.
+hyprctl output create headless hypr-rdp-1
+hyprctl -j monitors | jq -e 'any(.[]; .name == "hypr-rdp-1")' >/dev/null
+hyprctl output remove DESKTOP
+hyprctl -j monitors | jq -e 'length == 1 and .[0].name == "hypr-rdp-1"' >/dev/null
 touch "$XDG_RUNTIME_DIR/hypr/$instance/omarchy-software-rendering"
 hyprctl reload
 WAYLAND_DISPLAY=$(hyprctl -j instances | jq -er --arg id "$instance" '.[] | select(.instance == $id) | .wl_socket')
@@ -70,7 +75,7 @@ QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 QS_DISABLE_CRASH_HANDLER=1 \
     quickshell -n -p "$OMARCHY_PATH/shell" &
 shell_pid=$!
 # The display belongs to the compositor and outlives every client connection.
-hypr-rdp --bind "${RDP_BIND:-127.0.0.1:3389}" --output DESKTOP --username omarchy \
+hypr-rdp --bind "${RDP_BIND:-127.0.0.1:3389}" --username omarchy \
     --password-file /run/secrets/rdp-password --cert "$state/cert.pem" --key "$state/key.pem" \
     --capture-mode wlr --h264-backend software --fps 30 --audio-mode off --file-transfer-mode off &
 rdp_pid=$!

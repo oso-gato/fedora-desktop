@@ -4,9 +4,10 @@
 session test. A clean build and startup of the entire Podman pod still need
 verification on a Fedora host with access to the Arch package archive.
 
-Hyprland owns a single 1280×720 Wayland display called `DESKTOP`. The
+Hyprland keeps one resizable Wayland display called `hypr-rdp-1`. The
 [hypr-rdp server](https://github.com/MuNeNICK/hypr-rdp/tree/v0.1.6) captures
-that existing output. A native RDP client connects directly. A browser goes
+that output and adjusts its resolution for the active client. A native RDP client
+connects directly. A browser goes
 through [Apache Guacamole](https://guacamole.apache.org/doc/gug/guacamole-architecture.html)
 and its private guacd proxy to the same server.
 
@@ -53,20 +54,60 @@ ssh -N -o ExitOnForwardFailure=yes -L 13389:127.0.0.1:3389 -L 18080:127.0.0.1:80
 * Alt+Enter opens Foot. Alt+Space opens the menu. Alt+1 through Alt+4
   switch workspaces. Audio and file redirection are off.
 
+## Window size and handoff
+
+Start with a fullscreen browser on a phone, tablet or laptop. On a large
+monitor, drag the browser to the window size you want. The Guacamole
+extension requests the visible content area in CSS pixels, independent of
+Retina density. After a 250 ms pause it sends a display update. Applications
+can reflow because the Wayland display changes size. A late RDP control
+channel gets up to three retries. Pinch zoom is client-side.
+
+The browser preserves aspect ratio within 1920×1080 and rounds down to even
+dimensions. A 2400×1350 window requests 1920×1080. Tiny resize events below
+480×320 are ignored. This cap applies only to the web client. Leave automatic
+fit enabled. Browser chrome and safe areas can reduce usable space.
+
+For native RDP, select a single display and enable dynamic resolution
+if available. Disable full Retina resolution. Start with a logical size
+from the [measurements](BENCHMARK.md). If the client only stretches the
+picture or disconnects during a resize, reconnect and adjust the window
+once. A reconnect alone can inherit the previous display size. If the app
+does not send display updates, use the browser to set the size first.
+Close the first client before switching to avoid competing reconnects.
+
 For a handoff test, open Foot in the browser, run `echo $$` and leave it open.
 Connect over RDP, verify the same terminal history and run `echo $$` again.
 Return through the browser and compare both shell process IDs. On the VPS,
 `podman exec fedora-desktop hyprctl -i 0 -j clients` should report the same
 window address and PID at each step. The health check verifies the compositor,
-shell, listeners and HTTP endpoint. Use this separate test for interaction.
+shell, listeners, HTTP endpoint and viewport extension. Use this separate test for interaction.
+
+To verify a resize on the host, run
+`podman exec fedora-desktop hyprctl -i 0 -j monitors` and compare the
+width and height before and after dragging. For automated checks, run
+`node ../tests/viewport.cjs`. The optional end-to-end test requires
+Playwright with Chromium and takes control of the active desktop. From a
+Bash shell on the pod host, run the following with a test profile.
+
+```sh
+read -rs -p 'Web password ' web_password
+printf '%s' "$web_password" | node ../tests/resize.cjs
+unset web_password
+```
 
 ## Update and rotate credentials
 
 Build once per version and reuse the image. After saving work, run
 `./run.sh stop` and `podman pod rm omarchy-native` to retire the containers.
 Run `./run.sh build` for a changed image and `./run.sh` to recreate the pod.
-The profile stays in `omarchy-native-home`. To rotate passwords, remove
-the two secrets with `podman secret rm omarchy-rdp omarchy-mapping` between
+The profile stays in `omarchy-native-home`. Upgrading from the fixed display
+creates a new password pair because the old mapping pins the resolution.
+Save the new credentials. The old `omarchy-rdp` and `omarchy-mapping` secrets
+remain available for rollback until you remove them.
+
+To rotate passwords, remove the two current secrets with
+`podman secret rm omarchy-resize-rdp omarchy-resize-mapping` between
 removing and recreating the pod. If setup failed halfway, remove only the
 secret that exists. To renew the certificate, move the certificate and key
 under `~/.local/state/omarchy/` inside the desktop home before restarting,
@@ -86,6 +127,6 @@ then verify the new fingerprint.
   mount, Xorg capture server, PixelFlux, Selkies or Webtop dependency.
 * [DigitalOcean's design](https://github.com/digitalocean/droplet-1-clicks/tree/a7d48c1f39cbc7894c02df59bb7629c2651d676a/omarchy-arch)
   informed the server choice, certificate, password file, Alt shortcuts,
-  stay-awake setting and 1× scale. This variant uses a fixed output for
-  continuity and publishes only to host loopback. Guacamole adds browser
+  stay-awake setting and 1× scale. This variant keeps the managed display
+  alive across disconnects and publishes only to host loopback. Guacamole adds browser
   access at the cost of an extra protocol conversion.

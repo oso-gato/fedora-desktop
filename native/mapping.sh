@@ -15,9 +15,8 @@ cat <<XML
       <param name="password">$rdp</param>
       <param name="security">nla</param>
       <param name="ignore-cert">true</param>
+      <param name="resize-method">display-update</param>
       <param name="disable-audio">true</param>
-      <param name="width">1280</param>
-      <param name="height">720</param>
     </connection>
   </authorize>
 </user-mapping>

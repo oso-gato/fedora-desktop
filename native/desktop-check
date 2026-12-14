@@ -6,10 +6,13 @@ grep -q '/opt/native/lib/libaquamarine.so' "/proc/$pid/maps"
 grep -q 'libgallium' "/proc/$pid/maps"
 tr '\0' '\n' < "/proc/$pid/environ" | grep -Fx 'GALLIUM_DRIVER=llvmpipe'
 hyprctl -i 0 -j configerrors | jq -e 'all(.[]; . == "")' >/dev/null
-hyprctl -i 0 -j monitors | jq -e 'length == 1 and (.[0] | .name == "DESKTOP" and .dpmsStatus and .width == 1280 and .height == 720 and .scale == 1)' >/dev/null
+hyprctl -i 0 -j monitors | jq -er '
+    select(length == 1) | .[0] |
+    select(.name == "hypr-rdp-1" and .dpmsStatus and .width>0 and .height>0 and .scale==1) |
+    "\(.name) \(.width)x\(.height)"'
 test "$(timeout 5 omarchy-shell shell ping)" = ok
 ss -H -lnt 'sport = :3389' | grep -q LISTEN
 ss -H -lnt 'sport = :4822' | grep -q 127.0.0.1
 omarchy-version
-echo 'One 1280x720 DESKTOP, Omarchy shell, RDP and guacd ready'
+echo 'Omarchy shell, RDP and guacd ready'
 openssl x509 -in "$HOME/.local/state/omarchy/cert.pem" -noout -fingerprint -sha256

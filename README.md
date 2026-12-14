@@ -3,6 +3,8 @@
 For **native RDP and browser access to one running desktop**, see the
 [experimental source build](native/README.md). The launcher below is the
 browser-only Webtop variant. Both use rootless Podman.
+See the [CPU-only benchmark and window sizing guide](native/BENCHMARK.md)
+for the performance and resizing tradeoffs.
 
 Run an **Omarchy 4.6.1 session** in one rootless Podman container alongside
 [Fedora Dev](https://github.com/oso-gato/fedora-dev) on a
