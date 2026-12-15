@@ -28,11 +28,18 @@ covering container IDs 979 through 1001. Separate ranges can cover these
 IDs. Podman runs the desktop and the two Apache services together.
 No Portainer setup is needed.
 
+Use the [first-run guide](../README.md#try-it-privately) to clone the
+repository. From this directory, run the private trial first. It builds
+any missing or outdated images.
+
 ```sh
-./run.sh build
 ./run.sh trial
-./run.sh start
-./run.sh check
+```
+
+Once the trial passes, launch the persistent session and verify it.
+
+```sh
+./run.sh start && ./run.sh check
 ```
 
 The launcher retries readiness for two minutes. The last check can finish
@@ -60,7 +67,9 @@ work, you can stop it and rename it with `podman stop fedora-desktop` and
 Forward both host loopback ports over SSH using the VPS Tailscale name.
 
 ```sh
-ssh -N -o ExitOnForwardFailure=yes -L 13389:127.0.0.1:3389 -L 18080:127.0.0.1:8080 core@YOUR_TAILSCALE_HOST
+ssh -N -o ExitOnForwardFailure=yes \
+  -L 127.0.0.1:13389:127.0.0.1:3389 \
+  -L 127.0.0.1:18080:127.0.0.1:8080 core@YOUR_TAILSCALE_HOST
 ```
 
 * Open [Guacamole](http://127.0.0.1:18080/guacamole/) with the web password.
@@ -74,8 +83,12 @@ ssh -N -o ExitOnForwardFailure=yes -L 13389:127.0.0.1:3389 -L 18080:127.0.0.1:80
 
 For mobile access, an administrator can optionally proxy the two loopback
 listeners with [Tailscale Serve](https://tailscale.com/kb/1242/tailscale-serve).
-Restrict tailnet policy to your own devices and these ports first. Check
-`sudo tailscale serve status` and keep existing mappings intact. HTTPS needs
+Restrict tailnet policy to your own devices and these ports first.
+Run the Serve commands from an administrator account with sudo access.
+Bootstrap does not give a new `core` account passwordless sudo. From the
+provider's root console, omit `sudo`. Keep the pod running under the
+non-root operator. Check `sudo tailscale serve status` and keep existing
+mappings intact. HTTPS needs
 MagicDNS and certificates enabled for the tailnet. Do not use Funnel or
 open public firewall ports.
 
