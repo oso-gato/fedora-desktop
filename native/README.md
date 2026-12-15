@@ -35,14 +35,14 @@ No Portainer setup is needed.
 ./run.sh check
 ```
 
-The launcher allows two minutes for the desktop, shell, guacd,
-gateway and extension to become ready. A trial then allows up to three
-minutes for its input and display test, even if a stalled tunnel stays open.
-It checks the actual tunnel, graphics, key
-input and server-side resize. It reports the image IDs and a hash of the
-recipe inputs, and uses no existing home volume. After an uncatchable
-termination, inspect `podman pod ps` and `podman secret ls` for the matching
-random `omarchy-test-` prefix before removing any leftover trial resources.
+The launcher retries readiness for two minutes. The last check can finish
+after that window. A trial then allows up to three minutes for the real
+Guacamole tunnel, graphics, keyboard input and server-side resize. It
+reports the image IDs and separate hashes for the image recipe and launch
+settings. A trial uses a temporary home and removes its own pod and secrets
+on exit. After a host crash or forced kill, inspect `podman pod ps` and
+`podman secret ls` for the matching random `omarchy-test-` prefix before
+removing any leftovers.
 
 On first start, save the two generated
 passwords in a password manager. Both logins use `omarchy`. The launcher
@@ -169,11 +169,32 @@ With `--keys` it opens a full-screen Foot process with a small color target
 and times eight visible responses per size. The test reads pixels on
 the browser canvas. Set `CHROMIUM` to use an existing browser executable.
 
-## Update and rotate credentials
+## Recovery, updates and credential rotation
+
+Use `./run.sh check` to inspect an existing installation without starting it.
+Use `./run.sh start` to resume a stopped pod. Both commands check the image
+recipe, launch settings, container membership and credential metadata.
+Neither command replaces a running desktop. If startup fails, keep logs
+private and check the three services individually.
+
+```sh
+podman ps -a --pod
+podman logs --tail 40 fedora-desktop
+podman logs --tail 40 omarchy-guacd
+podman logs --tail 40 omarchy-web
+```
+
+A failed initial creation rolls back the resources created by that attempt.
+After Podman starts the full pod, a readiness timeout leaves it available
+for diagnosis. If the pod is incomplete or the launch profile changed,
+including an upgrade from a version without a launch hash, recreate it as
+described below. If ownership cannot be verified, inspect the pod before
+taking any action. A matching name alone does not establish ownership.
 
 Build once per version and reuse the image. After saving work, run
 `./run.sh stop` and `podman pod rm omarchy-native` to retire the containers.
 Run `./run.sh build` for a changed image and `./run.sh` to recreate the pod.
+Changes limited to `run.sh` or `mapping.sh` reuse the built images.
 The profile stays in `omarchy-native-home`. The upgrade from hypr-rdp 0.1.6
 with the resizable profile to 0.1.10 reuses the same credentials.
 Upgrading from the earlier fixed display
@@ -181,7 +202,10 @@ creates a new password pair because the old mapping pins the resolution.
 Save the new credentials. The old `omarchy-rdp` and `omarchy-mapping` secrets
 remain available for rollback until you remove them.
 
-To rotate passwords, remove the two current secrets with
+New Guacamole secrets record the mapping script digest and RDP secret ID.
+The launcher accepts older unlabelled pairs with the original resizable
+mapping. Rotate the pair if the mapping changes, the passwords are lost
+or the secrets no longer match. Remove the two current secrets with
 `podman secret rm omarchy-resize-rdp omarchy-resize-mapping` between
 removing and recreating the pod. If setup failed halfway, remove only the
 secret that exists. To renew the certificate, move the certificate and key

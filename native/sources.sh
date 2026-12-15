@@ -29,6 +29,7 @@ install -m644 backgrounds/tokyo-night/0-liftoff.webp /opt/native/background.webp
 fetch rdp MuNeNICK/hypr-rdp 55f57ef5643560fcfed9ccdeef4d7689507b49e3
 bash /recipe/fetch-rdp.sh
 install -Dm755 hypr-rdp /opt/native/bin/hypr-rdp
-for src in aquamarine Hyprland backgrounds rdp glaze; do
+for src in aquamarine Hyprland backgrounds rdp glaze hyprwayland-scanner \
+           Hyprland/subprojects/udis86 Hyprland/subprojects/hyprland-protocols; do
     install -Dm644 "$src/LICENSE" "/opt/native/licenses/$src/LICENSE"
 done

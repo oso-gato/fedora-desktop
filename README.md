@@ -36,7 +36,10 @@ archive, GitHub and the image registries.
 
 The trial uses a temporary home, random loopback ports and one-time secrets.
 It logs in through the Guacamole HTTP tunnel, checks for graphics, opens
-Foot with Alt+Enter and verifies the same PID at two new window sizes. It then checks that a command typed through the gateway ran in the terminal.
+Foot with Alt+Enter and checks that the same terminal survives changes
+from 1300×880 to 1032×1376 and back to 1024×724. It verifies a typed
+command and checks that the final screen capture contains a nonempty
+image at the expected size. The pixels stay in memory.
 It removes its pod and credentials on exit. Built images are reusable.
 Run it on an independently reviewed checkout before opening a new version.
 
@@ -50,12 +53,13 @@ Choose the next attempt number for this project.
 id=$(host-check submit fedora-desktop 1 review \
     'Launcher and viewport checks passed in Dev. Verify software rendering and input in an isolated rootless pod.' \
     --reference 'oso-gato/fedora-desktop at the submitted commit, using the documented private trial' \
-    --expect 'No GPU, shell ready, authenticated graphics, same Foot PID at both sizes, command received, test pod removed' \
+    --expect 'No GPU, shell ready, authenticated graphics, same Foot PID at all three sizes, command received, capture valid, test pod removed' \
     --next 'Record recipe and image IDs. Diagnose any failed step and submit a new attempt after the fix.')
 host-check status fedora-desktop
 ```
 
-The host `reviews` conversation picks up the ID. The reviewer independently
+Register the host `reviews` conversation once with `codex-box session reviews`.
+Otherwise custom requests stay in `codex-box inbox`. The reviewer independently
 checks the source and revision, uses a separate build tree and runs
 `./run.sh trial` on an authorized test host. It returns the recipe hash,
 image IDs, observations and any missing capability through
@@ -64,6 +68,19 @@ No deployment is required. Dev receives a continuation in the originating
 conversation. Inspect `host-check result "$id"` before advancing the build.
 The fixed `desktop` check only verifies the running image by ID. It cannot
 establish that a new revision accepts keyboard input.
+
+After acceptance, when that exact image is running, Dev can request a
+fresh health check. Use the full local image ID from the trial or build
+record and the next attempt number. Keep the same clean revision.
+
+```sh
+host-check submit fedora-desktop 2 desktop 'Check the accepted running image' "$image_id"
+host-check status fedora-desktop
+```
+
+A different image returns `blocked`. The host returns the container and
+image IDs with a successful check. It rechecks both IDs after the probe.
+The check never starts, replaces or deploys the desktop.
 
 ## Start after validation
 

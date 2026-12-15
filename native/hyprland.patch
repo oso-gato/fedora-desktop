@@ -29,15 +29,17 @@ index 1d2d8b9..4837ab3 100644
      m_aqBackend = CBackend::create(implementations, options);
  
 diff --git a/src/managers/ProtocolManager.cpp b/src/managers/ProtocolManager.cpp
-index bf20269..bb6c89e 100644
+index bf20269..c00c2b9 100644
 --- a/src/managers/ProtocolManager.cpp
 +++ b/src/managers/ProtocolManager.cpp
-@@ -229,7 +229,7 @@ CProtocolManager::CProtocolManager() {
+@@ -228,8 +228,8 @@ CProtocolManager::CProtocolManager() {
+     // Screensharing Protocols
      PROTO::screencopy         = makeUnique<CScreencopyProtocol>(&zwlr_screencopy_manager_v1_interface, 3, "Screencopy");
      PROTO::toplevelExport     = makeUnique<CToplevelExportProtocol>(&hyprland_toplevel_export_manager_v1_interface, 2, "ToplevelExport");
-     PROTO::imageCaptureSource = makeUnique<CImageCaptureSourceProtocol>(); // ctor inits actual protos, output and toplevel
+-    PROTO::imageCaptureSource = makeUnique<CImageCaptureSourceProtocol>(); // ctor inits actual protos, output and toplevel
 -    PROTO::imageCopyCapture   = makeUnique<CImageCopyCaptureProtocol>(&ext_image_copy_capture_manager_v1_interface, 1, "ImageCopyCapture");
-+    // hypr-rdp uses wlr-screencopy and shared memory.
++    // Omit both ext-image interfaces. Clients such as grim otherwise select
++    // a source with no copy manager. Use wlr-screencopy and shared memory.
  
      if (*PENABLECM)
          PROTO::colorManagement = makeUnique<CColorManagementProtocol>(&wp_color_manager_v1_interface, *PCMV1_2 ? 3 : 1, "ColorManagement", *PDEBUGCM);
