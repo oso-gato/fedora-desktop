@@ -5,7 +5,7 @@ RUN echo 'Server = https://archive.archlinux.org/repos/2026/11/20/$repo/os/$arch
         qt6-imageformats qt6-multimedia qt6-svg qt6-wayland qt6-declarative qt6-base \
         cpptrace jemalloc polkit hicolor-icon-theme ttf-jetbrains-mono-nerd noto-fonts noto-fonts-emoji \
         foot xdg-terminal-exec jq openssl git perl gum python procps-ng iproute2 socat \
-        wl-clipboard grim slurp xdg-utils xorg-xwayland && pacman -Scc --noconfirm
+        inotify-tools wl-clipboard grim slurp xdg-utils xorg-xwayland && pacman -Scc --noconfirm
 
 FROM base AS builder
 RUN pacman -S --noconfirm --needed cmake ninja python wayland-protocols libdisplay-info \
@@ -34,7 +34,7 @@ ENV HOME=/home/desktop XDG_RUNTIME_DIR=/run/desktop LANG=C.UTF-8 \
 RUN useradd -m -u 1000 -s /bin/bash desktop && \
     ln -s /opt/native/omarchy /usr/share/omarchy && dbus-uuidgen --ensure=/etc/machine-id && \
     ldd /opt/native/bin/Hyprland | grep '=> /opt/native/lib/libaquamarine.so.14' && \
-    test -r /etc/xkb/symbols/omarchy && command -v socat && \
+    test -r /etc/xkb/symbols/omarchy && command -v socat && command -v inotifywait && \
     quickshell --version && hypr-rdp --version
 USER 1000:1000
 WORKDIR /home/desktop

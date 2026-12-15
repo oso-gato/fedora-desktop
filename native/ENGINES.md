@@ -154,13 +154,14 @@ instructions. It does not decode the server's RDP H.264 stream.
 
 The [trial](trial.py) uses Apache's HTTP tunnel on a private loopback
 port. It checks authenticated graphics, sends Alt+Enter, checks a new
-Foot window at 1300×880 and 1024×724 and types a command that creates
-a random marker under `/run/desktop`. It fails if the marker is missing.
+Foot window at 1300×880, 1032×1376 and 1024×724 and types a command that
+creates a random marker under `/run/desktop`. It fails if the marker is
+missing. The final step checks a nonuniform RGB capture in memory.
 This distinguishes a terminal that accepts input from one displaying
 an error. Like [Guacamole.Client](https://github.com/apache/guacamole-client/blob/1.6.0/guacamole-common-js/src/main/webapp/modules/Client.js),
 it sends keepalives every five seconds. These never count as frames.
 
-In the isolated Linux userspace, the final trial received graphics, kept
+In the earlier isolated Linux userspace, the two-size trial received graphics, kept
 the same Foot PID at both sizes and created the marker. A second run
 paused the main reader for 17 seconds after the first frame. Keepalives
 continued and the same checks passed. Browser tests above used the
@@ -205,6 +206,36 @@ observed 1300×880, then stalled on the return resize. We stopped the run
 and verified no trial pod or credentials remained. The launcher now bounds
 the entire input test. This is a failed real-time emulation run. It cannot
 predict throughput on a hardware-virtualized VPS.
+
+## Integration run on 16 December 2026
+
+We rebuilt the patched desktop components and tested the launcher with
+rootless Podman 6.2.1, the two pinned Apache images and a local desktop
+fixture. This lab had no GPU. Its Arch dependencies came from the
+previously cached runtime described above. The launcher used a temporary
+image label to exercise selection. The test does not verify a clean
+online build. The production Containerfile uses the Arch archive and
+pinned upstream sources.
+
+* The earlier compositor advertised a capture source without its matching
+  copy manager. A real `grim` capture crashed. In this software build the
+  patch keeps the supported WLR capture path. With Mesa llvmpipe the
+  red and green frames each matched all 576 sampled pixels.
+* The packaged trial authenticated through Guacamole and kept Foot PID
+  1235 through 1300×880, 1032×1376 and 1024×724. The shell executed a
+  command after resizing. A nonuniform 1024×724 RGB frame passed the
+  capture check. The temporary pod and secrets were gone afterward.
+* The persistent pod passed `start`, `check`, `stop`, `start` and `check`.
+  A home file, certificate fingerprint, container ID and both secret
+  identities survived. RDP and web ports were bound to loopback.
+* The [browser test](../tests/resize.cjs) passed 43 checkpoints at 2×
+  and 43 at 3×, each with one WebSocket connection. A Dev validation
+  request during the 2× run first supplied the wrong image ID. The host
+  blocked it. The matching request returned the same container ID and a
+  live 1366×1024 output. The browser continued resizing.
+
+The [handoff record](https://github.com/oso-gato/fedora-bootstrap/blob/main/VALIDATION.md)
+distinguishes the host health check from the interactive trial.
 
 ## Device coverage and limits
 
