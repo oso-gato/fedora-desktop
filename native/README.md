@@ -85,8 +85,10 @@ For mobile access, an administrator can optionally proxy the two loopback
 listeners with [Tailscale Serve](https://tailscale.com/kb/1242/tailscale-serve).
 Restrict tailnet policy to your own devices and these ports first.
 Run the Serve commands from an administrator account with sudo access.
-Bootstrap does not give a new `core` account passwordless sudo. From the
-provider's root console, omit `sudo`. Keep the pod running under the
+On stock CoreOS, `core` has sudo and the `tailscale` command controls
+Bootstrap's VPN container on the host network. The mutable Cloud setup
+does not grant a new `core` account passwordless sudo. From an existing
+root console, omit `sudo`. Keep the pod running under the
 non-root operator. Check `sudo tailscale serve status` and keep existing
 mappings intact. HTTPS needs
 MagicDNS and certificates enabled for the tailnet. Do not use Funnel or

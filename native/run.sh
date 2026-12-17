@@ -15,7 +15,8 @@ gateway=omarchy-web
 rdp_secret=omarchy-resize-rdp
 web_secret=omarchy-resize-mapping
 image=localhost/fedora-desktop:4.6.1-rdp-0.1.10
-guacd=docker.io/guacamole/guacd:1.6.0@sha256:f39258e35244b6bf79bc6ac4e60eee176aea6f6a5adb13e8c3090e48df8ae515
+# Apache Guacamole 1.6.0. Use digest-only references with Podman.
+guacd=docker.io/guacamole/guacd@sha256:f39258e35244b6bf79bc6ac4e60eee176aea6f6a5adb13e8c3090e48df8ae515
 web=localhost/fedora-desktop-web:1.6.0-fit2
 web_port=8080
 rdp_port=3389
@@ -203,7 +204,11 @@ if [[ $action == trial ]]; then
     printf 'Recipe %s\nLaunch %s\nGateway %s\n' "$recipe" "$runtime" "$web_id"
     # Even an open tunnel with no further graphics must release the trial
     # pod and secrets. Bound the whole probe as well as individual reads.
-    printf '%s\n' "$web_password" | timeout --kill-after=5s 180s python3 trial.py "$web_port" "$desktop"
+    interpreter=python3
+    if [[ -x /usr/local/libexec/codex-coreos/python3 ]]; then
+        interpreter=/usr/local/libexec/codex-coreos/python3
+    fi
+    printf '%s\n' "$web_password" | timeout --kill-after=5s 180s "$interpreter" trial.py "$web_port" "$desktop"
 else
     if (( ${#new_secrets[@]} )); then
         printf 'Save these once for user omarchy.\nRDP  %s\nWeb  %s\n' "$rdp_password" "$web_password"

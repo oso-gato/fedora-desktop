@@ -1,4 +1,5 @@
-FROM docker.io/guacamole/guacamole:1.6.0@sha256:50484043eadd8d9562053940c0ed523dbddaf9086c370127b2f4acabb8bddddc
+# Apache Guacamole 1.6.0.
+FROM docker.io/guacamole/guacamole@sha256:50484043eadd8d9562053940c0ed523dbddaf9086c370127b2f4acabb8bddddc
 USER root
 COPY viewport.js guac-manifest.json /opt/viewport/
 RUN mkdir -p /etc/guacamole/extensions && \

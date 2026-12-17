@@ -30,6 +30,12 @@ rootless Podman pod. Fedora Dev is optional. Allow time and disk
 for a C++ source build. The build needs access to the pinned Arch Linux
 archive, GitHub and the image registries.
 
+On [Fedora CoreOS](https://github.com/oso-gato/fedora-bootstrap#install-fedora-coreos),
+wait for Bootstrap's first boot to finish. The private trial uses its
+rootless tools image for the browser probe. The host needs no layered
+Python, Wayland or RDP packages. For private access use the host's normal
+SSH service over Tailscale, or [Tailscale Serve](native/README.md#direct-tailscale-access-from-iphone-ipad-and-mac).
+
 Clone once on the host. If you already have the source, enter the
 `fedora-desktop` directory and run `./run.sh trial` there. Substitute
 your checkout's path for `~/fedora-desktop` in later commands.
