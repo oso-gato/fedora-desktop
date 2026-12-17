@@ -1,5 +1,5 @@
-# x86-64. Keep builds and the runtime on the same signed Arch package snapshot.
-FROM docker.io/library/archlinux:base-devel@sha256:6fffcf3bdd36db50c688ec6dbb3cbf563eea7386f952bff0d697af98077ff2a3 AS base
+# Arch Linux base-devel, x86-64. Keep builds and the runtime on the same signed Arch package snapshot.
+FROM docker.io/library/archlinux@sha256:6fffcf3bdd36db50c688ec6dbb3cbf563eea7386f952bff0d697af98077ff2a3 AS base
 RUN echo 'Server = https://archive.archlinux.org/repos/2026/11/20/$repo/os/$arch' >/etc/pacman.d/mirrorlist && \
     pacman -Syyuu --noconfirm --needed hyprland libei mesa libva libpipewire dbus \
         qt6-imageformats qt6-multimedia qt6-svg qt6-wayland qt6-declarative qt6-base \
